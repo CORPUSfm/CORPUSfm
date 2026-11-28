@@ -268,6 +268,7 @@ async def settings_data(request: Request) -> JSONResponse:
                 "browser_connection_lifetime": app_cfg.browser_connection_lifetime,
                 "browser_connection_lifetime_choices": _lifetime_choices(),
                 "restrict_apply_to_compartment": app_cfg.restrict_apply_to_compartment,
+                "index_publication_diagnostics": app_cfg.index_publication_diagnostics,
                 "ui_locale": app_cfg.ui_locale,
                 # landing_page / docs_drawer_side / preferred_addon_locale are PER-USER now (Your account).
                 "ai_summary_provider": app_cfg.ai_summary_provider,
@@ -315,8 +316,51 @@ async def settings_data(request: Request) -> JSONResponse:
 
 @router.get("/settings/archive-info", dependencies=_ADMIN)
 async def archive_info() -> JSONResponse:
+    return await run_in_threadpool(_archive_info)
+
+
+def _hosted_archive_size() -> str | None:
+    import requests
+
+    from corpusfm.lifecycle import runtime_storage
+    from corpusfm.server import fms_admin_pki as pki
+    from corpusfm.server.admin_api_identity import admin_api_identity
+
+    storage = runtime_storage.resolve()
+    identity = admin_api_identity()
+    if not identity.available:
+        return None
+    cfg = identity.config
+    host = cfg["host"]
+    if host.casefold() != storage.host.casefold():
+        return None
+    name = pki.strip_fmp12(storage.database_name).casefold()
+    token = pki.authenticate(host, cfg["name"], cfg["private_pem"], verify_ssl=storage.verify_ssl)
+    try:
+        response = requests.get(
+            f"https://{pki._clean_host(host)}/fmi/admin/api/v2/databases",
+            headers={"Authorization": "Bearer " + token}, verify=storage.verify_ssl, timeout=10,
+        )
+        response.raise_for_status()
+        files = (response.json().get("response") or {}).get("databases") or []
+    finally:
+        pki.logout(host, token, verify_ssl=storage.verify_ssl)
+    matches = [row.get("size") for row in files
+               if pki.strip_fmp12(str(row.get("filename") or "")).casefold() == name]
+    if len(matches) != 1 or type(matches[0]) is not int or matches[0] < 0:
+        return None
+    size = matches[0]
+    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
+        if size < 1024 or unit == "TiB":
+            return f"{size:.3g} {unit}"
+        size /= 1024
+    return None
+
+
+def _archive_info() -> JSONResponse:
     try:
         from corpusfm.storage import get_backend
+        from corpusfm.storage.fm_odata import FileMakerODataBackend
         from corpusfm.server import catalog
         backend = get_backend()
         # Counts are ordinary artifact discovery, so they come from the persistent catalog rather
@@ -329,15 +373,20 @@ async def archive_info() -> JSONResponse:
                                  "reason": "storage"})
         _metas = [r["meta"] for r in _view.records]
 
-        # FM backend: no filesystem — return snapshot counts only
-        if not hasattr(backend, 'archive_dir'):
+        # The FileMaker backend's local archive holds derived files, not artifact storage.
+        if isinstance(backend, FileMakerODataBackend):
+            try:
+                size = _hosted_archive_size()
+            except Exception:
+                # The Admin API is optional for this measurement. OData counts remain valid.
+                size = None
             metas = _metas
             snap_count = len(metas)
             fm_files = len({m.file_name for m in metas})
             return JSONResponse({
                 "exists": True,
                 "fm_mode": True,
-                "total_size": "FM Database",
+                "total_size": size,
                 "fm_files": fm_files,
                 "artifacts": snap_count,
                 "per_file": [],
@@ -1210,6 +1259,9 @@ async def save_preferences(request: Request) -> JSONResponse:
             if new_val != cfg.restrict_apply_to_compartment:
                 compartment_change = new_val
             cfg.restrict_apply_to_compartment = new_val
+        if "index_publication_diagnostics" in body:
+            # Packet 1478: a temporary operator diagnostic (default OFF), read at each index run start.
+            cfg.index_publication_diagnostics = body["index_publication_diagnostics"] is True
         if "ui_locale" in body:
             loc = str(body["ui_locale"]).strip().lower()
             cfg.ui_locale = loc if loc in FM_ADDON_LOCALES else ""
@@ -1421,10 +1473,15 @@ async def save_ai_summary_config(request: Request) -> JSONResponse:
                             cfg.ai_summary_base_url, cfg.ai_summary_api_version, cur_chat_key):
             cfg.ai_summary_verified = False
         # Any embedding provider/model/base-url/api-version/key change invalidates the prior embed test.
-        if _old_embed != (cfg.ai_embedding_provider, cfg.ai_embedding_model,
-                          cfg.ai_embedding_base_url, cfg.ai_embedding_api_version, cur_embed_key):
+        embed_changed = _old_embed != (cfg.ai_embedding_provider, cfg.ai_embedding_model,
+                                       cfg.ai_embedding_base_url, cfg.ai_embedding_api_version, cur_embed_key)
+        if embed_changed:
             cfg.ai_embedding_verified = False
         save_app_config(cfg)
+        if embed_changed:
+            # Packet 1478: an index build computed under the old configuration must not publish now.
+            from corpusfm.server.ai.vector_index import invalidate_embedding_configuration
+            invalidate_embedding_configuration()
         return JSONResponse({"ok": True, "embedding_verified": cfg.ai_embedding_verified,
                              "summary_verified": cfg.ai_summary_verified,
                              "api_key_set": bool(cur_chat_key),
@@ -1465,12 +1522,18 @@ async def test_embedding(request: Request) -> JSONResponse:
         elif result.get("ok"):
             # Persist the values ACTUALLY tested (test = verify), so stored == tested == indexer-resolved.
             # Never overwrite a proven value with a blank raw request field (packet 1396).
+            embed_changed = (cfg.ai_embedding_provider, cfg.ai_embedding_base_url, cfg.ai_embedding_model,
+                             cfg.ai_embedding_api_version) != (tgt["provider"], tgt["base_url"], tgt["model"],
+                                                               tgt["api_version"])
             cfg.ai_embedding_provider = tgt["provider"]
             cfg.ai_embedding_base_url = tgt["base_url"]
             cfg.ai_embedding_model = tgt["model"]
             cfg.ai_embedding_api_version = tgt["api_version"]
             cfg.ai_embedding_verified = True
             save_app_config(cfg)
+            if embed_changed:
+                from corpusfm.server.ai.vector_index import invalidate_embedding_configuration
+                invalidate_embedding_configuration()     # packet 1478: no stale-configuration commit
             # Hand the RESOLVED values back so the form reflects what was stored. Without this, a form
             # that tested with blank embedding fields (resolved from the saved/summary values) still
             # holds those blanks, and the next AI Save would post them, overwrite the just-persisted

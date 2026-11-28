@@ -85,6 +85,8 @@ def main() -> None:
         proxy_headers = True
         forwarded_allow_ips = args.forwarded_allow_ips or LOOPBACK
 
+    from corpusfm.app.web.inflight import CONNECTION_SHUTDOWN_GRACE_S
+
     uvicorn.run(
         "corpusfm.app.web.app:app",
         host=args.host,
@@ -95,6 +97,9 @@ def main() -> None:
         forwarded_allow_ips=forwarded_allow_ips,
         ssl_certfile=args.ssl_certfile,
         ssl_keyfile=args.ssl_keyfile,
+        # Without a bound, one held request (a streaming MCP POST) kept the process alive until the
+        # service manager killed it, so the lifespan drain never ran.
+        timeout_graceful_shutdown=CONNECTION_SHUTDOWN_GRACE_S,
     )
     exit_for_requested_restart()
 

@@ -144,9 +144,10 @@ def _write_record(rec: dict) -> None:
 def read_record() -> Optional[dict]:
     """The latest persisted update-request record, or None if there is none/unreadable."""
     try:
-        return json.loads(request_record_path().read_text(encoding="utf-8")) or None
+        rec = json.loads(request_record_path().read_text(encoding="utf-8"))
     except Exception:
         return None
+    return rec if isinstance(rec, dict) and rec else None
 
 
 # ── git head helpers ────────────────────────────────────────────────────────────────
@@ -729,13 +730,17 @@ def _outcome_result(outcome, request_id: str, *, actor: str = "unknown",
                       meta={"reason": outcome.reason_code, "via": "privileged_updater",
                             "operation_id": outcome.operation_id,
                             "resulting_head": outcome.resulting_head})
+    # `observed_head` is origin/main AS ROOT SAW IT — the target, not the head before the update.
+    # Reporting it as old_head made every successful apply claim it started where it ended. The
+    # pre-update head and version are the caller's own observation (apply), never this record's.
     return ApplyResult(
         ok, outcome.reason_code or ("ok" if ok else "failed"), 200 if ok else 409,
-        request_id=request_id, old_head=outcome.observed_head or None,
-        applied_head=outcome.resulting_head or None, rolled_back=outcome.rolled_back,
+        request_id=request_id, applied_head=outcome.resulting_head or None,
+        rolled_back=outcome.rolled_back,
         restart_scheduled=ok, restart_mode="server" if ok else "none",
         operator_command="" if ok else operator_command(), message=detail,
-        extra={"privileged_classes": list(getattr(outcome, "privileged_classes", ()) or ())},
+        extra={"privileged_classes": list(getattr(outcome, "privileged_classes", ()) or ()),
+               "outcome_state": outcome.state, "operation_id": outcome.operation_id},
     )
 
 
@@ -952,9 +957,17 @@ def apply(*, expected_head: Optional[str] = None, actor: str = "unknown") -> App
                     False, "consent_required", 400,
                     message="This update needs the exact origin/main tip you inspected. Call "
                             "update_check and authorize that commit.")
+            # Read before the trigger (it is what ran before), but never for a consent the trigger
+            # will refuse unseen: a malformed tip starts no process at all.
+            old_head, old_version = (_running_identity() if _looks_like_commit(expected_head or "")
+                                     else (None, None))
             result = _trigger_privileged_update(expected_head=expected_head, actor=actor)
+            result.old_head, result.old_version = old_head, old_version
             if result.ok:
+                result.target_version = _checkout_version(result.applied_head)
                 _mark_reingest_requirement(result)
+            _record_result(result, actor=actor, expected_head=expected_head)
+            if result.ok:
                 _default_restart_scheduler(True)
             return result
 
@@ -996,10 +1009,77 @@ def _mark_reingest_requirement(result: "ApplyResult") -> None:
     if line:
         result.message = f"{result.message} {line}".strip()
     public = {k: summary[k] for k in ("transition", "required", "determined", "declared_revision",
-                                      "changed", "unchanged", "repeat", "error") if k in summary}
+                                      "changed", "unchanged", "actionable", "repeat", "error")
+              if k in summary}
     if isinstance(summary.get("failed"), list):
         public["failed"] = len(summary["failed"])
     result.extra = {**(result.extra or {}), "reingest_requirement": public}
+
+
+def _running_identity() -> tuple[Optional[str], Optional[str]]:
+    """The head and version THIS process runs, read before the trigger. None when unreadable — an
+    unknown prior value is reported unknown, never filled in from the outcome."""
+    import corpusfm as _cfm
+    from corpusfm import updater
+    head = None
+    try:
+        repo = updater._repo_root()
+        if (repo / ".git").exists():
+            head = _rev_parse(repo, "HEAD")
+    except Exception:
+        logger.debug("update_service: pre-update head unreadable", exc_info=True)
+    return head, (getattr(_cfm, "__version__", None) or None)
+
+
+def _checkout_version(applied_head: Optional[str]) -> Optional[str]:
+    """The build version of the checkout root left behind, only when it is at ``applied_head``."""
+    from corpusfm import updater
+    if not applied_head:
+        return None
+    try:
+        repo = updater._repo_root()
+        if _rev_parse(repo, "HEAD") != applied_head:
+            return None
+        return head_build_version(repo)
+    except Exception:
+        logger.debug("update_service: applied version unreadable", exc_info=True)
+        return None
+
+
+#: Results that never published a request, so there is nothing for update_status to follow. Recording
+#: one would overwrite the record of the request that is actually in flight.
+_UNPUBLISHED = frozenset({"invalid_expected_head", "outcome_authority_unproven", "update_in_progress",
+                          "request_not_written", "consent_required"})
+
+
+def _record_state(result: "ApplyResult") -> str:
+    if result.ok:
+        return "restart_scheduled"
+    outcome_state = (result.extra or {}).get("outcome_state")
+    if outcome_state:
+        return outcome_state                      # root's own verdict: refused / failed / rolled back …
+    if result.message == _NOT_PICKED_UP or result.reason_code == "trigger_failed":
+        return "withdrawn"                        # the request was removed unclaimed: nothing applied
+    return "pending"                              # no matching outcome yet: never success, never refusal
+
+
+def _record_result(result: "ApplyResult", *, actor: str, expected_head: Optional[str]) -> None:
+    """Persist what this apply learned for update_status. A failed write is stated in the result and
+    leaves the update itself alone — status() then falls back to root's own outcome record."""
+    if not result.request_id or result.reason_code in _UNPUBLISHED:
+        return
+    state = _record_state(result)
+    written = _record(result.request_id, actor=actor, state=state, reason_code=result.reason_code,
+                      old_head=result.old_head, old_version=result.old_version,
+                      expected_head=expected_head, applied_head=result.applied_head,
+                      applied_version=result.target_version, completed=state not in
+                      ("restart_scheduled", "pending"), restart_mode=result.restart_mode,
+                      detail=result.message,
+                      operation_id=str((result.extra or {}).get("operation_id") or ""))
+    if not written:
+        result.extra = {**(result.extra or {}), "status_record": "not_written"}
+        result.message = (f"{result.message} The update status record could not be written; "
+                           "update_status will read the privileged operation's own outcome instead.").strip()
 
 
 def _new_request_id() -> str:
@@ -1011,9 +1091,10 @@ def _record(request_id: str, *, actor: str, state: str, reason_code: str,
             old_head: Optional[str] = None, old_version: Optional[str] = None,
             expected_head: Optional[str] = None, applied_head: Optional[str] = None,
             applied_version: Optional[str] = None, completed: bool = False,
-            restart_mode: str = "none", detail: str = "") -> None:
-    """Persist (or update) the single durable request record. Best-effort — a record failure never
-    blocks the update. NEVER carries a token, credential-helper output, remote URL, or raw stdout/err."""
+            restart_mode: str = "none", detail: str = "", operation_id: str = "") -> bool:
+    """Persist (or update) the single durable request record; True when it was written. A record
+    failure never blocks or rolls back the update. NEVER carries a token, credential-helper output,
+    remote URL, or raw stdout/err."""
     prior = read_record() or {}
     started = prior.get("started_utc") if prior.get("request_id") == request_id else None
     rec = {
@@ -1031,12 +1112,15 @@ def _record(request_id: str, *, actor: str, state: str, reason_code: str,
         "reason_code": reason_code,
         "detail": str(detail or "")[:300],
         "restart_mode": restart_mode,
+        "operation_id": operation_id or None,
         "control_plane_revision": CONTROL_PLANE_REVISION,
     }
     try:
         _write_record(rec)
+        return True
     except Exception:
-        logger.debug("update_service: could not persist request record", exc_info=True)
+        logger.warning("update_service: could not persist the update request record", exc_info=True)
+        return False
 
 
 # ── status (durable read + lazy restart reconciliation) ──────────────────────────────
@@ -1049,25 +1133,94 @@ class StatusResult:
     message: str = ""
 
 
+def _root_outcome(request_id: str):
+    """Root's latest outcome when it belongs to ``request_id`` (correlation, as in apply). With no id,
+    the latest outcome of a real apply — never update_check's refusal-only observation, whose
+    all-zero consent cannot authorize anything."""
+    from corpusfm.lifecycle import app_paths, update_boundary
+    try:
+        outcome = update_boundary.read_outcome(app_paths.state_dir())
+    except Exception:
+        return None
+    if outcome is None:
+        return None
+    if request_id:
+        return outcome if outcome.trigger_id == request_id else None
+    return outcome if (outcome.requested_head or "").strip("0") and outcome.trigger_id else None
+
+
+#: A completion root recorded after apply stopped waiting. Nothing scheduled a restart for it (only
+#: apply does), so it is not ``restart_scheduled``; it becomes ``restarted`` once the running version
+#: matches, i.e. once the service has been restarted by any means.
+LATE_APPLIED = "applied_restart_required"
+
+
+def _from_outcome(rec: dict, outcome, *, late: bool = False) -> dict:
+    """Fold root's outcome for this request into the record. Root's outcome is the authority on what
+    happened; nothing here infers success from a repository head."""
+    ok = outcome.state == "completed"
+    rec.update({
+        "state": (LATE_APPLIED if late else "restart_scheduled") if ok else outcome.state,
+        "reason_code": outcome.reason_code or ("ok" if ok else "failed"),
+        "applied_head": (outcome.resulting_head or None) if ok else rec.get("applied_head"),
+        "operation_id": outcome.operation_id or rec.get("operation_id"),
+        "detail": str(outcome.detail or "")[:300],
+        "completed_utc": None if ok else _utc_now_iso(),
+    })
+    if ok and not rec.get("applied_version"):
+        rec["applied_version"] = _checkout_version(rec["applied_head"])
+    if ok and late:
+        rec["detail"] = ("The privileged operation applied this update after the request stopped "
+                         "waiting, so no restart was scheduled. Restart the CORPUSfm service to run it.")
+    return rec
+
+
+def _persist(rec: dict, what: str) -> None:
+    try:
+        _write_record(rec)
+    except Exception:
+        logger.warning("update_service: could not persist %s record", what, exc_info=True)
+
+
 def status(request_id: str = "") -> StatusResult:
-    """Read the durable update-request record and lazily reconcile a scheduled restart.
+    """Read the durable update-request record and lazily reconcile it.
 
     Empty ``request_id`` → the latest record. An explicit id that does not match the latest record
-    refuses clearly (the record store keeps only the most recent attempt). Reconciliation compares the
-    RUNNING process's in-memory version (``corpusfm.__version__`` — set at THIS process's import, so a
-    fresh post-restart process reads the new stamp while the old one still holds the old value) against
-    the applied version: a match promotes ``restart_scheduled`` → ``restarted``; still-old means the
-    restart has not landed yet (left ``restart_scheduled``); anything else is a named ``head_mismatch``,
+    refuses clearly (the record store keeps only the most recent attempt) — UNLESS root's own outcome
+    record belongs to that id: then the record was lost or never written (a failed status write), and
+    the outcome, which the service cannot forge, is reported instead of ``no_request``.
+
+    A ``pending`` record (no outcome seen during apply) is completed from root's outcome when one with
+    its trigger id appears; until then it stays pending, never success. Restart reconciliation compares
+    the RUNNING process's in-memory version (``corpusfm.__version__`` — set at THIS process's import)
+    against the applied version: a match promotes ``restart_scheduled`` → ``restarted``; still-old (or
+    an unknown prior/applied version) leaves it scheduled; anything else is a named ``head_mismatch``,
     never a silent success. Status reads never fetch/pull/restart or mutate the repository."""
     rec = read_record()
-    if rec is None:
-        return StatusResult(False, "no_request", message="No update request has been recorded on this "
-                                                          "server yet.")
-    if request_id and request_id != rec.get("request_id"):
-        return StatusResult(False, "unknown_request", message=f"No update request with id {request_id!r} "
-                                                              "— only the most recent attempt is retained.")
+    if rec is None or (request_id and request_id != rec.get("request_id")):
+        outcome = _root_outcome(request_id)
+        if outcome is None:
+            if rec is None:
+                return StatusResult(False, "no_request", message="No update request has been recorded "
+                                                                  "on this server yet.")
+            return StatusResult(False, "unknown_request", message=f"No update request with id "
+                                                                  f"{request_id!r} — only the most recent "
+                                                                  "attempt is retained.")
+        rec = _from_outcome({"format": _RECORD_FORMAT, "request_id": outcome.trigger_id, "actor": "unknown",
+                             "started_utc": outcome.started_utc or None, "old_head": None,
+                             "old_version": None, "expected_head": outcome.requested_head or None,
+                             "applied_head": None, "applied_version": None,
+                             "restart_mode": "server", "source": "privileged_outcome",
+                             "control_plane_revision": CONTROL_PLANE_REVISION}, outcome)
+        if read_record() is None:                 # restore a lost record; never replace a newer one
+            _persist(rec, "recovered")
+    elif rec.get("state") == "pending":
+        outcome = _root_outcome(rec.get("request_id", ""))
+        if outcome is not None:
+            rec = _from_outcome(rec, outcome, late=True)
+            _persist(rec, "completed")
 
-    if rec.get("state") == "restart_scheduled":
+    if rec.get("state") in ("restart_scheduled", LATE_APPLIED):
         import corpusfm as _cfm
         running = _cfm.__version__
         applied_v = rec.get("applied_version")
@@ -1076,21 +1229,15 @@ def status(request_id: str = "") -> StatusResult:
             rec["state"] = "restarted"
             rec["completed_utc"] = _utc_now_iso()
             rec["detail"] = "Restart confirmed — the running version matches the applied update."
-            try:
-                _write_record(rec)
-            except Exception:
-                logger.debug("update_service: could not persist reconciled record", exc_info=True)
-        elif old_v and running == old_v:
-            # Still the pre-restart process (the supervised SIGTERM has not landed yet). Leave the
-            # record as restart_scheduled; a later poll reconciles once the new process serves it.
+            _persist(rec, "reconciled")
+        elif not applied_v or not old_v or running == old_v:
+            # Still the pre-restart process, or a version this record cannot know: leave it
+            # scheduled. Calling an unknown a mismatch would be as false as calling it a success.
             pass
         else:
             rec["state"] = "head_mismatch"
             rec["detail"] = (f"Running version {running} matches neither the applied "
                              f"({applied_v}) nor the previous ({old_v}) version.")
-            try:
-                _write_record(rec)
-            except Exception:
-                logger.debug("update_service: could not persist mismatch record", exc_info=True)
+            _persist(rec, "mismatch")
 
     return StatusResult(True, "ok", record=rec)

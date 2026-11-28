@@ -46,7 +46,7 @@ def _ps(value) -> str:
 
 
 FUNCS = "\n\n".join(_extract(n, INSTALL_SRC) for n in (
-    "Lc-IsOneJsonObject", "Test-CfmLifecycleRecoverySucceeded", "Invoke-CfmLifecycleRecovery",
+    "Get-CfmLifecyclePython", "Lc-IsOneJsonObject", "Test-CfmLifecycleRecoverySucceeded", "Invoke-CfmLifecycleRecovery",
     "Complete-CfmOwedLifecycleRecovery"))
 
 # Die throws so an ending path is observable; the interpreter is a function that records its argv.

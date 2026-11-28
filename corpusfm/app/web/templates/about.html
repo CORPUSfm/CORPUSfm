@@ -43,7 +43,8 @@
 </p>
 
 <h2 class="cfm-section-h">Third-party libraries</h2>
-<p class="cfm-muted cfm-mb-12">Runtime dependencies. Build-only and test-only packages are excluded.</p>
+<p class="cfm-muted cfm-mb-12">Direct runtime dependencies. Build-only and test-only packages are excluded, and the
+  libraries these depend on are not listed.</p>
 
 <div class="cfm-panel cfm-table-wrap">
   <table class="cfm-table">
@@ -53,16 +54,22 @@
         ("FastAPI", "MIT", "https://fastapi.tiangolo.com"),
         ("Starlette", "BSD 3-Clause", "https://www.starlette.io"),
         ("python-multipart", "Apache 2.0", "https://github.com/Kludex/python-multipart"),
+        ("itsdangerous", "BSD 3-Clause", "https://itsdangerous.palletsprojects.com"),
         ("uvicorn", "BSD 3-Clause", "https://www.uvicorn.org"),
         ("cryptography", "Apache 2.0", "https://cryptography.io"),
+        ("Authlib", "BSD 3-Clause", "https://authlib.org"),
+        ("ldap3", "LGPL 3.0 or later", "https://github.com/cannatag/ldap3"),
+        ("defusedxml", "PSF 2.0", "https://github.com/tiran/defusedxml"),
+        ("markdown-it-py", "MIT", "https://github.com/executablebooks/markdown-it-py"),
         ("requests", "Apache 2.0", "https://python-requests.org"),
         ("PyYAML", "MIT", "https://pyyaml.org"),
         ("anthropic", "MIT", "https://github.com/anthropics/anthropic-sdk-python"),
         ("GitPython", "BSD 3-Clause", "https://gitpython.readthedocs.io"),
+        ("filelock", "MIT", "https://github.com/tox-dev/filelock"),
         ("psutil", "BSD 3-Clause", "https://github.com/giampaolo/psutil"),
         ("croniter", "MIT", "https://github.com/kiorky/croniter"),
-        ("chromadb", "Apache 2.0", "https://github.com/chroma-core/chroma"),
-        ("fastmcp", "MIT", "https://github.com/jlowin/fastmcp"),
+        ("VecturaDB (a fork of Chroma)", "Apache 2.0", "https://github.com/VecturaDB/VecturaDB"),
+        ("fastmcp", "Apache 2.0", "https://github.com/PrefectHQ/fastmcp"),
         ("Alpine.js", "MIT", "https://alpinejs.dev"),
         ("Fuse.js", "Apache 2.0", "https://www.fusejs.io"),
         ("Lucide", "ISC", "https://lucide.dev"),

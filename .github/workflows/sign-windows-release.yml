@@ -2245,30 +2245,34 @@ jobs:
 
       # No setup action is pinned for this lane, so the runner's own Node.js is used and checked
       # against the engine the site declares. Whether a given runner image satisfies it is unmeasured.
+      # The verdict is npm's own: `npm-install-checks`, bundled with the runner's npm, is the check
+      # `npm install` applies to `engines`, so every range npm accepts is read the way npm reads it.
       - name: Check the runner's Node.js against the site's declared engine
         shell: bash
         run: |
           set -euo pipefail
           command -v node >/dev/null && command -v npm >/dev/null || { echo '  x the runner provides no node and npm'; exit 1; }
-          python3 - <<'PY'
-          import json, re, subprocess, sys
-
-          def refuse(message):
-              print(f"  x node engine refused: {message}")
-              sys.exit(1)
-
-          engine = str(json.load(open("package.json", encoding="utf-8")).get("engines", {}).get("node", ""))
-          floor = re.fullmatch(r">=([0-9]+)\.([0-9]+)\.([0-9]+)", engine)
-          if not floor:
-              refuse(f"package.json declares an engine this check does not model: {engine!r}")
-          found = subprocess.run(["node", "--version"], capture_output=True, text=True, check=True).stdout.strip()
-          version = re.fullmatch(r"v([0-9]+)\.([0-9]+)\.([0-9]+)", found)
-          if not version:
-              refuse(f"node reports an unreadable version: {found!r}")
-          if tuple(map(int, version.groups())) < tuple(map(int, floor.groups())):
-              refuse(f"node {found} does not satisfy {engine}")
-          print(f"node {found} satisfies {engine}.")
-          PY
+          npm_cli=$(python3 -c 'import os, shutil; print(os.path.realpath(shutil.which("npm")))')
+          checks="$(dirname "$(dirname "$npm_cli")")/node_modules/npm-install-checks"
+          [ -f "$checks/package.json" ] || { echo "  x node engine refused: the runner's npm carries no npm-install-checks at $checks"; exit 1; }
+          node - "$checks" "$(node --version)" "$(npm --version)" <<'JS'
+          const [checks, node, npm] = process.argv.slice(2);
+          const { checkEngine } = require(checks);
+          const pkg = JSON.parse(require("fs").readFileSync("package.json", "utf8"));
+          const engine = pkg.engines && pkg.engines.node;
+          if (typeof engine !== "string" || !engine.trim()) {
+            console.log("  x node engine refused: package.json declares no node engine");
+            process.exit(1);
+          }
+          try {
+            checkEngine({ engines: { node: engine } }, npm, node);
+          } catch (error) {
+            if (error.code !== "EBADENGINE") throw error;
+            console.log(`  x node engine refused: node ${node} does not satisfy ${engine}`);
+            process.exit(1);
+          }
+          console.log(`node ${node} satisfies ${engine}.`);
+          JS
 
       # Two fresh copies of the triggering commit, in the public repository's own layout, so the
       # established docs generation finds `corpusfm/app/web/docs` beside the site. `canonical` is

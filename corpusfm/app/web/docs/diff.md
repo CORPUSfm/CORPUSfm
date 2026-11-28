@@ -49,9 +49,18 @@ prove two objects share a history. Whatever cannot be paired stays visible under
 
 - **ambiguous** — more than one object on a side shares the key (for example several `--`
   folder-end markers by name), so none of them is guessed;
-- **missing matching key** — the object carries no ID (library items, for instance) or no name
+- **missing matching key** — the object carries no ID or no name
   (relationships and file-access authorizations have none, so By Name never pairs them), or a
   field's table cannot be resolved to one table with its own unique ID.
+
+**Assets align by asset ID in both modes.** An image in the **Asset Catalog** is paired only by the
+ID its own library reference carries — even in By Name. Its reference key is never used to pair:
+FileMaker can give two different images the same key, so two assets with the same key and different
+IDs stay separate, and a repeated or missing asset ID leaves those assets not aligned. An asset whose
+image data, stream details or any other exported attribute changed is shown as changed, as a short
+list of stream digests rather than the image data itself; the complete source stays in the Explorer.
+The digests compare the exported encoding, so the same picture exported in a different form counts as
+changed.
 
 Folders, folder-end markers, separators and ordinary objects are kept apart: one never pairs with
 another, even when they share an ID or a name.

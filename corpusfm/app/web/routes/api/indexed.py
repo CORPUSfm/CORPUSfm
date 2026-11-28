@@ -64,15 +64,18 @@ def list_indexed() -> JSONResponse:
                                  "est_total_bytes": 0, "disk_bytes": index.disk_usage_bytes(),
                                  "rebuild_pending": True})
         rows = index.list_indexed()
+        owed = index.rebuild_owed_count()
     except IndexMembershipUnavailable as exc:
         # Unknown is not "0 vectors" (packet 1417).
         return JSONResponse({"ok": False, "configured": True, "error": str(exc)}, status_code=503)
     total = sum(r["count"] for r in rows)
     est_total = sum(r.get("est_bytes", 0) for r in rows)
     disk_bytes = index.disk_usage_bytes()
-    return JSONResponse({"ok": True, "configured": True, "rows": rows,
-                         "total": total, "est_total_bytes": est_total,
-                         "disk_bytes": disk_bytes})
+    body = {"ok": True, "configured": True, "rows": rows,
+            "total": total, "est_total_bytes": est_total, "disk_bytes": disk_bytes}
+    if owed:
+        body["rebuild_pending"] = True      # artifacts a schema reset left owing a reindex (1478-05)
+    return JSONResponse(body)
 
 
 @router.post("/indexed/reset")
@@ -84,7 +87,7 @@ def reset_index() -> JSONResponse:
                             status_code=400)
     try:
         cleared = index.count()
-        index.reset()
+        index.reset(forget_owed=True)
         return JSONResponse({"ok": True, "cleared": cleared})
     except Exception as exc:
         log.warning("index reset failed", exc_info=True)
@@ -141,52 +144,60 @@ def check_indexed(uuid: str = "", ctx: AppContext = Depends(get_ctx)) -> JSONRes
 
 # ── Enrichment actions → enqueue QUEUE records (packet 086; never reject) ──────
 
-def _enqueue_sync(kind: str, targets: list[str], owner: str) -> int:
+def _enqueue_sync(kind: str, targets: list[str], owner: str, counts: "dict | None" = None) -> dict:
     """Enqueue one QUEUE record per target (packet 086 — each artifact is its own laundry-list
-    record). Returns the count queued (deduped entries are skipped). Blocking — call off the loop."""
+    record), tallying into ``counts`` as it goes: ``queued`` (new records), ``already_queued`` (equivalent
+    work already waiting or running) and ``skipped`` (a known record the op can't complete). The tally is
+    updated in place so a failure partway still reports what was accepted. Blocking — call off the loop."""
     from corpusfm.server import queue_handlers
     from corpusfm.storage import get_backend
     from corpusfm.storage.queue_record import INDEX, SUMMARIZE
+    if counts is None:
+        counts = {"queued": 0, "already_queued": 0, "skipped": 0}
     be = get_backend()
-    n = 0
     for t in targets:
         if kind == "deindex":
             queue_handlers.enqueue_deindex(be, t, owner=owner)
-            n += 1
+            counts["queued"] += 1
+            continue
+        # Type guard (packet 1035): don't enqueue an op a KNOWN record can't complete — it would
+        # park a FAILED queue row (the doomed auto-index-on-paste bug). INDEX handles schema +
+        # fmClip/fmScript/fmCalc (deliverable text); PatchXML has no searchable content. SUMMARIZE
+        # is schema-only (a deliverable has no items/summaries). An unknown/unresolved target is
+        # left permissive (the worker handles it) so callers passing bare refs aren't blocked.
+        meta = be.get_artifact_meta(t)
+        if meta is not None:
+            from corpusfm.artifact.capabilities import is_indexable_type
+            is_schema = getattr(meta, "is_schema", False)
+            atype = getattr(meta, "artifact_type", "")
+            if (not is_indexable_type(atype)) if kind == "index" else (not is_schema):
+                counts["skipped"] += 1
+                continue
+        step = SUMMARIZE if kind == "summarize" else INDEX
+        if queue_handlers.enqueue_enrichment_steps(be, t, [step], owner=owner):
+            counts["queued"] += 1
         else:
-            # Type guard (packet 1035): don't enqueue an op a KNOWN record can't complete — it would
-            # park a FAILED queue row (the doomed auto-index-on-paste bug). INDEX handles schema +
-            # fmClip/fmScript/fmCalc (deliverable text); PatchXML has no searchable content. SUMMARIZE
-            # is schema-only (a deliverable has no items/summaries). An unknown/unresolved target is
-            # left permissive (the worker handles it) so callers passing bare refs aren't blocked.
-            meta = be.get_artifact_meta(t)
-            if meta is not None:
-                from corpusfm.artifact.capabilities import is_indexable_type
-                is_schema = getattr(meta, "is_schema", False)
-                atype = getattr(meta, "artifact_type", "")
-                if kind == "index":
-                    if not is_indexable_type(atype):     # schema + fmClip/fmScript/fmCalc; not PatchXML
-                        continue
-                elif not is_schema:                      # SUMMARIZE stays schema-only
-                    continue
-            step = SUMMARIZE if kind == "summarize" else INDEX
-            if queue_handlers.enqueue_enrichment_steps(be, t, [step], owner=owner):
-                n += 1
-    return n
+            counts["already_queued"] += 1
+    return counts
 
 
 async def _enqueue(kind: str, targets: list[str], request: Request) -> JSONResponse:
     # The enqueue does BLOCKING FM OData reads (dedup scans) + writes; offload it off the event loop.
     owner = _owner(request)
+    counts = {"queued": 0, "already_queued": 0, "skipped": 0}
     try:
-        queued = await run_in_threadpool(_enqueue_sync, kind, targets, owner)
+        await run_in_threadpool(_enqueue_sync, kind, targets, owner, counts)
     except Exception:
         log.warning("enqueue %s failed", kind, exc_info=True)
-        return JSONResponse(
-            {"ok": False, "error": "Could not queue the job — storage is unreachable. Try again."},
-            status_code=503,
-        )
-    return JSONResponse({"ok": True, "queued": queued})
+        accepted = counts["queued"] + counts["already_queued"]
+        # A failed write may still have landed, so never claim that nothing was queued. Retrying is
+        # safe: index/summarize dedup against live work, and a repeated de-index is idempotent.
+        error = ("Could not queue the job — storage is unreachable. Retrying is safe."
+                 if not accepted else
+                 f"Queuing stopped partway — storage is unreachable. {accepted} of {len(targets)} "
+                 "were accepted before the error. Retrying is safe.")
+        return JSONResponse({"ok": False, "error": error, **counts}, status_code=503)
+    return JSONResponse({"ok": True, **counts})
 
 
 def _targets(body) -> list[str]:
@@ -251,3 +262,72 @@ async def deindex_batch(request: Request) -> JSONResponse:
     if not file_names:
         return JSONResponse({"ok": False, "error": "file_names required"}, status_code=400)
     return await _enqueue("deindex", file_names, request)
+
+
+# ── Search-index format upgrade notice (packet 1478) ───────────────────────────
+# Startup removes an actually incompatible index and queues nothing. These routes report a confirmed
+# removal, perform the user's explicit "Re-index all artifacts", and acknowledge one event box-wide.
+
+@router.get("/indexed/upgrade-notice")
+def upgrade_notice() -> JSONResponse:
+    """The unacknowledged removal notice, or ``{}``. Read-only: never resets, deletes or enqueues."""
+    from corpusfm.server import index_upgrade
+    try:
+        return JSONResponse(index_upgrade.notice())
+    except Exception as exc:
+        log.warning("index upgrade notice unreadable", exc_info=True)
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=503)
+
+
+@router.post("/indexed/upgrade-notice/retry")
+def upgrade_notice_retry() -> JSONResponse:
+    """RETIRED: the automatic-handoff build's partial-queue action. A tab loaded before this update may
+    still call it; it queues nothing and must never become an implicit re-index of everything."""
+    return JSONResponse({"ok": False, "error": "This notice changed with an update. Reload the page to "
+                         "see the current action; nothing was queued."}, status_code=409)
+
+
+@router.post("/indexed/upgrade-notice/reindex-all")
+async def upgrade_notice_reindex_all(request: Request) -> JSONResponse:
+    """The explicit action: queue a raw INDEX for EVERY eligible library artifact (never-indexed and
+    sourceless ones included), for the named current event. Body: {event}."""
+    from corpusfm.server import index_upgrade
+    from corpusfm.storage import get_backend
+    try:
+        body = await request.json()
+    except Exception:
+        body = None
+    event = str((body or {}).get("event") or "").strip()
+    if not event:
+        return JSONResponse({"ok": False, "error": "event required"}, status_code=400)
+    try:
+        result = await run_in_threadpool(index_upgrade.reindex_all, get_backend(), event,
+                                         owner=_owner(request))
+    except index_upgrade.ReindexRefused as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=exc.status)
+    except Exception as exc:
+        log.warning("index upgrade re-index failed", exc_info=True)
+        # The jobs may have been queued before the outcome could be recorded; queue dedup keeps a
+        # repeat safe.
+        return JSONResponse({"ok": False, "error": f"Re-indexing could not be recorded: {exc}. Some jobs "
+                             "may already be queued; see Queue."}, status_code=503)
+    if result["state"] != "queued":
+        return JSONResponse({**result, "ok": False,
+                             "error": f"Re-indexing stopped partway: {result['error']}. Running it again "
+                                      "submits only what was not accepted."}, status_code=503)
+    return JSONResponse({"ok": True, **result, "text": index_upgrade.reindex_text(result)})
+
+
+@router.post("/indexed/upgrade-notice/dismiss")
+async def upgrade_notice_dismiss(request: Request) -> JSONResponse:
+    """Acknowledge ONE event (box-wide). A newer event still notifies."""
+    from corpusfm.server import index_upgrade
+    body = await request.json()
+    event = str((body or {}).get("event") or "").strip()
+    if not event:
+        return JSONResponse({"ok": False, "error": "event required"}, status_code=400)
+    try:
+        current = await run_in_threadpool(index_upgrade.acknowledge, event)
+    except Exception as exc:
+        return JSONResponse({"ok": False, "error": str(exc)}, status_code=503)
+    return JSONResponse({"ok": True, "current": current})

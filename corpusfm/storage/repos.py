@@ -556,6 +556,16 @@ class QueueRepo:
         """Every parked failure (``IsFailed=1``), oldest-first — the Queue-page failed surface."""
         return self._by({"IsFailed": True})
 
+    def live_for_target(self, uuid_storage: str) -> list[Row]:
+        """EVERY non-failed record aimed at one target, oldest-first. Exhaustive (``list_where`` on the
+        indexed ``UUIDStorage``/``IsFailed`` slots), not capped like the listings above — a dedup that
+        must not miss a match cannot ask a bounded view."""
+        if not uuid_storage:
+            return []
+        rows = self._e.list_where(_QUEUE, eq={"UUIDStorage": uuid_storage, "IsFailed": False})
+        rows.sort(key=lambda r: r.jor.get("created_at", ""))
+        return rows
+
     def list_all(self) -> list[Row]:
         """Every live record (any step, failed or not), oldest-first — the record-centric Queue view
         (packet 1018). Short-lived records make this cheap; parked failures are the only durable rows."""

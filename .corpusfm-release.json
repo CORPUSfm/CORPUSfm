@@ -1,11 +1,11 @@
 {
   "files": {
     ".github/workflows/pages.yml": "31f62232ab0810cf872acdbadcfd37f3836ebe437d743b3d6235dca691587300",
-    ".github/workflows/sign-windows-release.yml": "5d2804691de62a99a9af839baa4a9dfc3d021dfb13405d62a68b7c97a6187cf2",
+    ".github/workflows/sign-windows-release.yml": "62bc2f8d8b54180d9cb8eefa9a358656eddc29fcebb12249309287bffb7cb85f",
     ".github/workflows/verify.yml": "8c0d7fde6eac9390c4efea40f92b81540f96ebe811be2b4de7c95739df5abb8f",
     ".gitignore": "1a09416e550bde1139054ee0d34da80c75c6478bfb3c97e922834c50e2bd6a19",
     "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
-    "NOTICE": "abd25e06633e1070c3b9b49ed0c2caaa7def3ded7977f4d189b0c84ac8df3489",
+    "NOTICE": "f792d650c583237129ea976b5ec4b0253eac930c11c431dc55c016657904061c",
     "README.md": "ba3c5fbeec2d6f4041e183523df49cd810cb4656e43aaa9633b314fea6c3707b",
     "application_checkout.py": "1d7fad8e281fb0cd090d79809887bef9c3ce92bc58807ac8005cc68bd93344da",
     "assets/addon/CORPUSfm_ADDON.fmaddon": "5d97738290a5cd607a768496509690cc6fecfdd91dc102de87e4d8a3807b1feb",
@@ -41,21 +41,21 @@
     "assets/addon/CORPUSfm_ADDON_SaveAsXML.artifact": "8d85adacb09fa3f9d9a599e0c2831e23d694f1d456f01b5d6e987bfea0ab15a2",
     "assets/db/CORPUSfm_DB.artifact": "3349850244e18d5e42ec83b4da8cb6aee96144dcab04d742e1fdd8d5e6aecc86",
     "assets/db/CORPUSfm_DB.fmp12": "6ea8d0c2c8b06989efa7031e180e2d489aed2cea23ff4eb454d8d248a0db7b07",
-    "conftest.py": "73686abb7bb0945ad73318055c245de794a5a413fcbdb3a19091a6b2a8264668",
+    "conftest.py": "6be572465301894456f4fc365ce412afbf11b34aeaa5967880f39bf4489668f9",
     "corpusfm/__init__.py": "8abcd44155fa7406a125f037f96cf33b2565cc080fe119ab5e426d0f5fc4e50c",
     "corpusfm/app/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "corpusfm/app/app_config.py": "b0b6aac4c3960aa4d5fa66e0c3b618c8cf2822bf90402aab21fd0c93c74c95f3",
+    "corpusfm/app/app_config.py": "a5127bbd46cd6fc346c515bb1c8a3476e6f6db4b07cd750b321ffac551bcd5cb",
     "corpusfm/app/diff_history.py": "87da38aecff1bda87b084bf7203c700f9a05ce03fc2b35a61e9f577d593748cc",
     "corpusfm/app/explore_history.py": "eed114b9790b1a88bdf346124de8401353c325116f463e494bb70d56465efaf2",
-    "corpusfm/app/sections.py": "2a408d298b3593e6d192d4e7c597396ffdb05bf4b9b10ff436a67c8a0d2ff965",
+    "corpusfm/app/sections.py": "83f7c87bf3a05ba28098911ff2d0bfabca360174898e6a65c468863da69f7095",
     "corpusfm/app/web/__init__.py": "ede0ac24449c29c8c8adb761034549b4193c70c9c4bf0b82d9221284f9469c5c",
-    "corpusfm/app/web/__main__.py": "3355eae8024765566eec7e96e2328562683fca9300d30d0eca99e7fe68bd7f1f",
-    "corpusfm/app/web/_import_ingest.py": "9119ae4cae663e6b597740bef9dc6aa02bd5ec7264a029ad54ded5ab0c89ac57",
+    "corpusfm/app/web/__main__.py": "3c138aa8918f967db785aaac5322f36b5a7a53bcc785a82bb99f1124f2a10bcc",
+    "corpusfm/app/web/_import_ingest.py": "a13c7905dbf29abd5231c83fd7a24ed45947845f4700f50b751f67f7a7f9f508",
     "corpusfm/app/web/_paused_page.py": "61599a9c710426fab3a000f643cb7092453f3e9fecdf0f51791387db911d4c6e",
     "corpusfm/app/web/_reabsorb_staging.py": "8abcec061fe78d7752afb8c9dafaceafc03f33ab373a4f897ae679413b159a60",
     "corpusfm/app/web/_staging_guard.py": "2a9c9699557d77f0306b8adda1f313a1b756cbdd21220d7fd352daa3a1ad1d40",
     "corpusfm/app/web/_temp_cleanup.py": "19d149e02c54515a9225ca64e5241306b0fa6863b1906b53c7a178905d5d1171",
-    "corpusfm/app/web/app.py": "23346e72eb20e8d509b55f3880c92c0dab8c657ecd202d5e656d746a7fa2904f",
+    "corpusfm/app/web/app.py": "537108f09f0d4af6fd4197eb76adbaa5cd49cc8c1922f2161a56edb48fa61387",
     "corpusfm/app/web/appearance_preferences.py": "39cef8babed36cedb04a4d92d2796deb520907934f5b5e29753f22e2bc4a6291",
     "corpusfm/app/web/artifact_ref.py": "6142b6beeba38cce35780a2b0f91879f3db79bbef5407405030058f12bbf9684",
     "corpusfm/app/web/auth.py": "2ff2c1c889a2db3293940bc8d504d195bf4073dd3677de50c98c11796d9abeb0",
@@ -66,31 +66,34 @@
     "corpusfm/app/web/docs/addon.md": "a8d67a7fe789d87374d3e92b5671ae3804afc0eb8defc16c8ca5f7fa3497e91e",
     "corpusfm/app/web/docs/ai-build-loop.md": "c037ae1c7c32c9d714c6d4a491268036a7e0c29674ab3754b8baf0ab914f4ae0",
     "corpusfm/app/web/docs/applying-patches.md": "c2fc355a2ec4e73b9a5a90f729276505319f9bbfa726df656e6a751ce3161e4a",
-    "corpusfm/app/web/docs/artifacts-catalog.md": "536b77ff49e119c7f94f75bb3b7480666b9eac4aec4d5ded3f53a92e969fce67",
+    "corpusfm/app/web/docs/artifacts-catalog.md": "f176978f5dff69a92f30311a12a6d2d6db2ddfc0320a65088996670a9622995a",
     "corpusfm/app/web/docs/choose-schema-import-path.md": "af677bdf60b97f8316370ea3883563f3b390ea6072ea4a91bfcd0d46516f54d9",
-    "corpusfm/app/web/docs/diff.md": "92f4b3aede6e79e8e52cb0f2cb66af7bcc1a33f9a8b000a7d84bb3d8de4c374c",
-    "corpusfm/app/web/docs/explorer.md": "133b67ea337a900965a7651f9edecb0443147b3709e129e8131b72d9ce89c7b6",
+    "corpusfm/app/web/docs/diff.md": "106e58d9fb207d7fd347fb977e37224c73f7561b2508cc64c76ba72d1927578f",
+    "corpusfm/app/web/docs/explorer.md": "c6d8a18a8bd551f51a2a4aeb2d67ccad69952e3fdf61b4f997e5443822a4e6a1",
     "corpusfm/app/web/docs/file-materialization.md": "4c8fc39d1c1ac4cfe5eca3b6b9fdbd15eaccebc12147db600b0a81f486f0382a",
     "corpusfm/app/web/docs/git-export.md": "6d6cb318389c6cddfd95b359ef14eb121c311ede5ef84549203cd34ebdfdc6a5",
-    "corpusfm/app/web/docs/importing.md": "a1e953fb7b036646e62c8cb9357bfada558d981e4938482a9d20d00e0d9c328c",
+    "corpusfm/app/web/docs/importing.md": "82420e0bb5d63002ddd09c71c45c865e33259a1f84e1495e4b87ffe1b8981c4a",
     "corpusfm/app/web/docs/isv-workflow.md": "3a5eb1cc9dcf52da31b06b3feaa0db78473679cf2209361d7e635e44f5018930",
     "corpusfm/app/web/docs/jobs.md": "e9a5e91e9941a6e53f46ed89cac36e945dc2f6dca12b7856762f2403655b7c5d",
     "corpusfm/app/web/docs/logs.md": "7690efe96f23f160a7988dc14c5d1cd521d19073f58817e5530394ffefa1af3f",
     "corpusfm/app/web/docs/mcp-client-cannot-connect.md": "b2e4f13feed7b9579e98dfd7544dc75d8db0b07099de3ee8e13fb219a2295455",
-    "corpusfm/app/web/docs/mcp.md": "002dd6e39f3a5ab6a87fc3562b270e2949715f02b11497816815d57c73836ba0",
+    "corpusfm/app/web/docs/mcp.md": "74f284f0ca1ce1bf8c00c2faba9dac81f759fd2b470b64a078a2580e23202b64",
     "corpusfm/app/web/docs/merge.md": "be074bdc1eaaa6734cfc421c3ec450095f1e77918140f3318384bf3b95d3c0ff",
     "corpusfm/app/web/docs/monitoring.md": "46fdfbd9db5a0dfbe76b8bf6a71c6b076b4374fd7c1afe7fcb586a0edc6c1f45",
     "corpusfm/app/web/docs/ollama.md": "45f98bbb445cc3bd0cd4996f23c84bc0c3b7c526adbb353a0ae9ee4ca91560b8",
     "corpusfm/app/web/docs/overview.md": "e54185cf20e0062d4ed52ce7e620cb7aba13b5d583eeba614bd9f33ffffb678f",
     "corpusfm/app/web/docs/patch-authoring.md": "7316efa8f6d76c87d348d5a2846ae290f97085740746150834bde5282a6cd8fc",
     "corpusfm/app/web/docs/queue.md": "f4de04e7089e0bddee323fe6829081227470f2ea307b79096058908b3a312fa0",
-    "corpusfm/app/web/docs/semantic-search.md": "30e3f6a3163763d4d1f6fc4c0e8660c83f8612cf6fe05c5ccb722ef6419e21d9",
-    "corpusfm/app/web/docs/settings.md": "a00a0ad4cdb5ac7f7c0317c7fb848616100e85798ac2c53ca908026b0b89db2c",
+    "corpusfm/app/web/docs/semantic-search.md": "034c20d215e7cb930924e3e3333dfa8bb61cf5fa6611c5ac807701b412a2100c",
+    "corpusfm/app/web/docs/settings.md": "50def0749e3e59b337156d634e0e5d82c736c043bd00dfba860e8b6bcb0f649f",
     "corpusfm/app/web/docs/stats.md": "44802422d9bb0e20a803332625f1cd463b98af662ce7c5fd45c80cf13307ce6e",
     "corpusfm/app/web/docs/tags.md": "b5e93a663f194fc61c954b4b5bec67b1f14d8e27358fd2b08df773b4b6283d13",
-    "corpusfm/app/web/docs/update-not-appearing-or-applying.md": "c28032d517d61b0445cef0df99fdbdbdec6ac42c7693c228a107b422f9a75cbe",
+    "corpusfm/app/web/docs/update-not-appearing-or-applying.md": "7d55d07cc7b3a004c9b9a8aa50143cb969489ea8e36de586d9a78583dadffd31",
+    "corpusfm/app/web/docs/work.md": "a3eb1bcd4e8094f2830201c98c8b69039c3f62cc71839c0e12a8c3fc8a0a648e",
     "corpusfm/app/web/docs_render.py": "1092ae6cf168d2afa68de73c04db9f1b3a39c93206e4bbd1e6acfb4f8c0c8395",
     "corpusfm/app/web/external_auth.py": "a82e5341aad980ec347be112531b8c18272694ec0e8d3cfb9c6c199fae32e8e5",
+    "corpusfm/app/web/index_prewarm.py": "11c8978ffc6f58fffc2c750c97c02ae9e1e4eacf02ec96839fee4dc50ba70d18",
+    "corpusfm/app/web/inflight.py": "f81fa34553838308a88b0f9492ea4fa54fd0b3f2c138d0db8097c9f234250fa0",
     "corpusfm/app/web/landing.py": "a3d2a7d93b77b55f2bc949061ec492173e09e0c72f4b66e84bc6988af4f85c19",
     "corpusfm/app/web/ldap_auth.py": "9be77c95b643a06f6c67ff24188abea7708d291611d41f8a899f78ea4ee8475b",
     "corpusfm/app/web/log_reader.py": "8384fc7c87f232b3df6962d9ba71e8006335eb44a570b97cea55c9c48a60742d",
@@ -103,7 +106,7 @@
     "corpusfm/app/web/oauth_store.py": "ffc3ad06564d16c453e5bb14b302faff0f7ed05551439488d00548761c639e4e",
     "corpusfm/app/web/oidc.py": "75370745087b02ab18cb32fec968f67a5310fc25ddc077e83d857b1a5dfe2902",
     "corpusfm/app/web/routes/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "corpusfm/app/web/routes/api/__init__.py": "d6b18526d8248443f6c973623e65381c1ad02c3e70d6eb8833a6e3646fb142f8",
+    "corpusfm/app/web/routes/api/__init__.py": "eb042ff94b100ed111a84a05e211598a57b86143840e9a45202f6a8dfa9957f3",
     "corpusfm/app/web/routes/api/access.py": "92af5c23ffa0ddbbf9d9a8dc620bec4a5d7dc624b818ec7261c09c993f5a233c",
     "corpusfm/app/web/routes/api/addons.py": "932738aaf235d89d9e6377184d29e28491ca8fca1661f6310fd00eecc10efb53",
     "corpusfm/app/web/routes/api/admin_pki.py": "72c387f66e66975dea496c65d86be856dcc753356fdf4f0939b33185fd38111d",
@@ -114,65 +117,68 @@
     "corpusfm/app/web/routes/api/files.py": "b38230c1c669ec5bab48c0346516d755aa58083bd6176d4efd8d8206000dc73b",
     "corpusfm/app/web/routes/api/generate.py": "dab6b23326f56636272dde9c70da36f69b316c5bcd76f7b4686de08a413cb4ea",
     "corpusfm/app/web/routes/api/import_queue.py": "8d518ac405a672e22df989b85a15dfb5a47437e7f0e38343d5ad47d8d7d6329a",
-    "corpusfm/app/web/routes/api/indexed.py": "445d6301f7c42eb0afe1f97b46548eb45d2b10b3fd3ae8490c4e9019454d8c88",
+    "corpusfm/app/web/routes/api/indexed.py": "ec5cba5b517453125c3f7a46cf7fd778ba3b6c19b4415bf0668f1371b3a35352",
     "corpusfm/app/web/routes/api/jobs.py": "42e5c21ed0591cb6d84dfbadb3abe8636b986fb8d46b404fb29ac817ee330bfb",
-    "corpusfm/app/web/routes/api/library.py": "f806bf0c709194f65632b056904aed8d587ef4acb3abb1ce9e363f6e3664640c",
+    "corpusfm/app/web/routes/api/library.py": "252776bcbdb94cfa561c0b2c68891dfdcda411607b3c47110bcb067ad6578145",
     "corpusfm/app/web/routes/api/logs.py": "0816b710f8a935419231b9c81b804369d65dc750f1523dfc9970aaa1c395f590",
     "corpusfm/app/web/routes/api/merged.py": "e58e13119d0197db2209c75671bb5f246514a585f13d15006412cadb3ce78c7f",
-    "corpusfm/app/web/routes/api/notifications.py": "5d01b92e8cce431a10e1421c4fe89f81c21c0f06727e9122e0a4559216058018",
+    "corpusfm/app/web/routes/api/notifications.py": "5d45dc25abfd41cf85bf662b185ae50829e66f47fa841b507ddd9da3103bbc04",
     "corpusfm/app/web/routes/api/patch_ops.py": "44647c26e41b1756c3075349fe9391ea3af369921a8deb3f923eee41904c39c6",
     "corpusfm/app/web/routes/api/queue.py": "78c661113120b4081a1ef85b520bef717fc3bfa47b373e31a770054c4184ace9",
     "corpusfm/app/web/routes/api/server.py": "35a75fbe3f8b2bd2f68770d3b9f31d381b79a7caafcaccc237bd48300d13be1a",
-    "corpusfm/app/web/routes/api/settings.py": "5119d71ca1844725c328117711f99804e8fcacabb8bf5bafe03c64b5b2878c73",
+    "corpusfm/app/web/routes/api/settings.py": "10589288c9247e076a73a99db96e8c82afc228992a05c1604b243329c179e51a",
     "corpusfm/app/web/routes/api/stats.py": "9627dd4978f656f36d36f46389f69ac5e3034c70de234e9e77e6d343d8c92873",
     "corpusfm/app/web/routes/api/tags.py": "762ae58b27f500f581c2915584711bfde01d93bea3512d5bf74b24a31d02fcb2",
     "corpusfm/app/web/routes/api/upload.py": "0b399c7f1a860c3695d065ab6a66840bbe6e3cbdfc89be463518d237ae2a24ae",
     "corpusfm/app/web/routes/api/users.py": "431a31aba00c41b5e707e71e9dd4e33c138f037c8501088f0ed322101a80a3dd",
+    "corpusfm/app/web/routes/api/work.py": "b036d02651a7bf47ecdac30129d8ec027131c8703f19d274ca517ed826c7baa4",
     "corpusfm/app/web/routes/oauth.py": "e11a9d650d008942880969491c43b15fac932e4f0209fe1feb9dbb3648278ddf",
-    "corpusfm/app/web/routes/pages.py": "30f0428a7d822a50af7990a4d892c86c2295aedf42759454325b031869e399bb",
+    "corpusfm/app/web/routes/pages.py": "6dbac094a0059cd567bce007a231a3b5fe216635fe60711e27091bc2723ba939",
     "corpusfm/app/web/service_restart.py": "4969e1982713c89f2528acca7dd298be1f64b8db9a40fc40c34feee379d373fa",
     "corpusfm/app/web/settings_authority.py": "1e073e85b75ca41bdd9910248d453a51b174b4657d7c7f4ad29106068df4b5fd",
-    "corpusfm/app/web/static/alpine.min.js": "689f513978d11d69f4d33794f7296c9a586a2e55de79bb447cddbc3f474f9f07",
+    "corpusfm/app/web/static/alpine.min.js": "b4036e9e9ac22fa6f6ae1ba292e015e1f3e9c85d0d79e73e4c8eb9bb139b522e",
     "corpusfm/app/web/static/cfm_time.js": "cbc4a572a1db8c9a319b2fe062105f4b0f44eabb19d9e122c6498291154ab353",
     "corpusfm/app/web/static/corpusfm-node-icon.svg": "9f4a87d8fa668b26b5e5fcc5146a198321ddcb3b30c9a7207e029aa0e44cb810",
     "corpusfm/app/web/static/corpusfm-wordmark-darkmode.svg": "d8e9ee16faf3dd78a7c97be517a23fc648df62100e00c13b2204542134f11270",
     "corpusfm/app/web/static/corpusfm-wordmark-lightmode.svg": "e83507c40717a91bbb6f9b1b266f8d707465e5933d1f87531673dd6a8e26e99d",
     "corpusfm/app/web/static/corpusfm-wordmark.svg": "79c1e8ce5e922db1bc9741f0780a1d86299a3f11197e0b90800d6c3d30414afa",
-    "corpusfm/app/web/static/kit.css": "b8d46cdd528830d6d4702f00cee87818f5a89d02a06bc40c45f3d2eb7ee1fdb5",
-    "corpusfm/app/web/static/kit.js": "75d941bcf4e0ade0528b52ac9a7b707f4de59c0096ae697bb5c2b99ddd82d026",
-    "corpusfm/app/web/static/style.css": "8e4bcdc944dd0aded13225e1f8c90c3916b8d361b28745665408f6775b590135",
-    "corpusfm/app/web/static/vendor/lucide/activity.svg": "46f992216bb6e3b101eea128091ea273941f351221fe3207bcd1f6c246260482",
-    "corpusfm/app/web/static/vendor/lucide/alert-triangle.svg": "3ba7bae5679853040bbcc7fc974d3fc5a9afeee7380adbc9abede979dd24afb7",
-    "corpusfm/app/web/static/vendor/lucide/check-circle.svg": "edbb1f3ad672cc6f368eb7f4780640befd955c100714edc85e0befc0fbe02490",
-    "corpusfm/app/web/static/vendor/lucide/chevron-left.svg": "9fcea767f6b148f346e2d43d7b4bc191eb2bdebfca957ea72166bc4a59ff21b1",
-    "corpusfm/app/web/static/vendor/lucide/chevron-right.svg": "87073556b3da17e0f14b13f3f391929ad47f635025564d9a061acc5748fde10b",
-    "corpusfm/app/web/static/vendor/lucide/download.svg": "f1ef044333abc756013d23f1fe8efe8dbcdff2b3fc8d900d8b6dd0f9c79fab85",
-    "corpusfm/app/web/static/vendor/lucide/eye.svg": "754fb616e5b598927d8d0d1881494601e342fc39959892b409ab998a92987450",
-    "corpusfm/app/web/static/vendor/lucide/file-text.svg": "287f38f1d953a122db63312a576c9a6a52e861de986bc7d25aa4dc524d265d63",
-    "corpusfm/app/web/static/vendor/lucide/folder.svg": "bd1e66f6d4bb5819fc078848b965bae582b13a19c3cd01d9d4acd9b85cc016cf",
-    "corpusfm/app/web/static/vendor/lucide/git-merge.svg": "7933bf8be2e482952c81554f2525e1ba511270c18a067a76765451c2a2c3f683",
-    "corpusfm/app/web/static/vendor/lucide/house.svg": "5bf67d3f454baf5e05e9cd59a0ecfa770df054bf276cfc49694767becc838684",
-    "corpusfm/app/web/static/vendor/lucide/info.svg": "d2484551dd98593fcb3ed961c8854bcc3b88ca4b3d186c341b72f37a15523c11",
-    "corpusfm/app/web/static/vendor/lucide/library.svg": "4d558f698da67096fca4d2099e66419ff1f87a13e062051fc5122a6c570f191f",
-    "corpusfm/app/web/static/vendor/lucide/log-out.svg": "84c0a42cedff0578e71f70b50d6d28500a511e876b769799768eb3b027c6834f",
-    "corpusfm/app/web/static/vendor/lucide/moon.svg": "e85c2f009f9623e1d35f251699c5af133dfe07fc0ba3e7ec55789dc6e1d0f88a",
-    "corpusfm/app/web/static/vendor/lucide/pencil.svg": "f5f68585d7c351c0174bdf4e4083342f5c5b2ce04cc8f484f5a7867555d36686",
-    "corpusfm/app/web/static/vendor/lucide/plus.svg": "10e35a39bf5a9404ef3b080da588fb49243d83aa881be41057c1a3adbaf8da61",
-    "corpusfm/app/web/static/vendor/lucide/refresh-cw.svg": "008abc71bcf788402ba8ddad49d3dc7dfa204a45417989f44622ab2e51e83533",
-    "corpusfm/app/web/static/vendor/lucide/save.svg": "dede25e9d34262856183bbed3945e1bc41fd8146bb8f633316261c7766995a4f",
-    "corpusfm/app/web/static/vendor/lucide/scroll-text.svg": "83c0d67eebbb614dd9a4e1876089153b6dbfd764e5a45b14c2c0f33a8e863195",
-    "corpusfm/app/web/static/vendor/lucide/settings.svg": "a2b964cce4e0ad6ec6a9f391ccc1f2da8c12a9281198feed6cdaefb023acf8e2",
-    "corpusfm/app/web/static/vendor/lucide/sparkles.svg": "b231910c59994bb43cd254d8644b10143e8aacb691d8d3406c4dbe4d55f3f97e",
-    "corpusfm/app/web/static/vendor/lucide/sun.svg": "5c34737da2bf6d68138897848e08847cfe2e40183d1efd4e90003922becc02d7",
-    "corpusfm/app/web/static/vendor/lucide/trash-2.svg": "b773520d25639283db48d1a4523e936c67717cb3ae6211e005b1bf0eedc05d9f",
-    "corpusfm/app/web/static/vendor/lucide/upload.svg": "e8c1ba1a8ba857551047af385f082c670a85efed2a8020c405366cad694a8385",
-    "corpusfm/app/web/static/vendor/lucide/wrench.svg": "eb175ff7812d1c4aae5bf5b66fa2817ca425446cb7c01f41d62bf20fd2917bc3",
-    "corpusfm/app/web/static/vendor/lucide/x-circle.svg": "26e061069945284d912498337afefdb972112860a0aee5cdd56ea0ac19e5b5a5",
+    "corpusfm/app/web/static/kit.css": "b93668aff9f501343613ddbc4b12ce290b42ed4f442ec0375604d53e40102500",
+    "corpusfm/app/web/static/kit.js": "22026c32e275b02eacc5bab5385acbaeb8e7b3b8c334ee9c443e869a0837a26b",
+    "corpusfm/app/web/static/style.css": "42c8399da85e8272e867b05033de9275a4ffebd2deb6bb50e0c0c3bacebd0132",
+    "corpusfm/app/web/static/vendor/lucide/LICENSE": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
+    "corpusfm/app/web/static/vendor/lucide/THIRD_PARTY_NOTICES.md": "02e25f5f16d995ef077b4440faedae889053c8c53c5896f1b9a3d5df95081a2f",
+    "corpusfm/app/web/static/vendor/lucide/activity.svg": "06250d56fe458416cd719d66e0707c599466adbca9cde790a55d0c76922e7294",
+    "corpusfm/app/web/static/vendor/lucide/alert-triangle.svg": "6db5128658adaccfaef84a91b90ac25b9a26436a4a77f527e8d1980e6439a776",
+    "corpusfm/app/web/static/vendor/lucide/check-circle.svg": "b9d0d638e1f2a7fadff70e0b101969955449b6c702e3a76975792747d9ed6bb9",
+    "corpusfm/app/web/static/vendor/lucide/chevron-left.svg": "1b9ef0320f045c8db5fe38de7ad588443ce12909a5ea6999fb52cae5c43edeb6",
+    "corpusfm/app/web/static/vendor/lucide/chevron-right.svg": "413d1c3c68cbc5eb62a2720acc38195ca1b2ded91f67e865aa7ccaa8db1f7aee",
+    "corpusfm/app/web/static/vendor/lucide/download.svg": "4968712599746b826576ea9742cdfb50bc6d0304192f899d43eb43eae343a035",
+    "corpusfm/app/web/static/vendor/lucide/eye.svg": "4b30b796875aaaca957dcb8726dcbb89fbc3b2062ce3c9431c803aa511ccec3d",
+    "corpusfm/app/web/static/vendor/lucide/file-text.svg": "075bccd9656a447ce93e7d70967e177dd026b98c0c38ac691fbf934c37b75885",
+    "corpusfm/app/web/static/vendor/lucide/folder.svg": "5a3078729877ebb3cd824791b1437aa488e5d9dbe19255a72594e14abcd5d328",
+    "corpusfm/app/web/static/vendor/lucide/git-merge.svg": "c2afe03fdafe7a9e15460c7e4e698b2eed21aa85be0aae3577f53161ec097b8b",
+    "corpusfm/app/web/static/vendor/lucide/house.svg": "bb0f2a9be58afc38322ed7319231d63557cba63447ba4178e251ba2f34e79f42",
+    "corpusfm/app/web/static/vendor/lucide/info.svg": "4355513e809c8f4ffd1a411e1e12b3a80ef6a4b6706494f9cd1958c8901279cf",
+    "corpusfm/app/web/static/vendor/lucide/library.svg": "8b0f4dd68c9fba1da9a61859588a471c933d4debf51b8cddfb2f588e21eb105d",
+    "corpusfm/app/web/static/vendor/lucide/log-out.svg": "cac99d0ba5f3490a99e76b9755e03cecf6a511fa12aaafe62ef6141e0865673d",
+    "corpusfm/app/web/static/vendor/lucide/moon.svg": "b0a91e460b7ab125ae2c59f56944ca73a7d288521e54203465535dd0307876fe",
+    "corpusfm/app/web/static/vendor/lucide/pencil.svg": "15f4bf8e097e08b6b3b3ce0ef3667c6d551c2c04cab227d6c4852f981dd98a2a",
+    "corpusfm/app/web/static/vendor/lucide/plus.svg": "b843321094c86ddb5a71bac66e254200143e9f759a0b818fb6342464d125f41c",
+    "corpusfm/app/web/static/vendor/lucide/refresh-cw.svg": "a391288e3c86b55c2e989818504b8aaf7b7718bf46056d15d130790b3a09fbf4",
+    "corpusfm/app/web/static/vendor/lucide/save.svg": "58c90cd3ab6303e2d0b41b19f254da54f60fe0ad1b51b0105d8ceea454fb08e2",
+    "corpusfm/app/web/static/vendor/lucide/scroll-text.svg": "1e0b6c606ddeffb51bc70c21d75927093cf99f0290a6ffa93f8437ffcc68d947",
+    "corpusfm/app/web/static/vendor/lucide/settings.svg": "7971f275e07185fbb6c450923e76b8b124c446945e01887e779208c1aae2cc60",
+    "corpusfm/app/web/static/vendor/lucide/sparkles.svg": "19669586b0243c4d248804277cf6db25f6ec8885a835d228ffc4534f8b91da74",
+    "corpusfm/app/web/static/vendor/lucide/sun.svg": "bdf61aa590d7779fed5a918ad810ec8c03fcdb3300b33c5e1a45885a9c1d0739",
+    "corpusfm/app/web/static/vendor/lucide/trash-2.svg": "56aa0902a68b0d543272399f4e837b1a8e9576375b73028f53692f19d96f7383",
+    "corpusfm/app/web/static/vendor/lucide/upload.svg": "d6d8cb3938a423d2c53cd147138ba3ef248dbee92c0ffb47c7e697705d68815b",
+    "corpusfm/app/web/static/vendor/lucide/wrench.svg": "6884d72adb6c0ec9f294001966f28b2d9a4afc486637ced5d29f69bb6ddce846",
+    "corpusfm/app/web/static/vendor/lucide/x-circle.svg": "9e5b7f8cc032c09a65b7dff06671bcf829d14f54231bc489ff6fb0f85173de79",
     "corpusfm/app/web/templates/_help.html": "2704491b9ed3b7ec80cad0010e8db7f6878f0a37f34bc691dd42f9da85a43078",
-    "corpusfm/app/web/templates/about.html": "c2bed1de80296ffe32aa9962f83b77f76d6fc06f5d94643f3a7df05543490e5f",
+    "corpusfm/app/web/templates/about.html": "4832d96a3c81a5b884135d64058367ac33c2640ee291249383793d23f0a8bd36",
     "corpusfm/app/web/templates/account.html": "4c532095832343a65d51db244a7083b9463d2a5a586ac5aa8f8cecbf30d673ae",
-    "corpusfm/app/web/templates/artifacts.html": "3df186570ccd57e9cbd52b80b17fb884871af6f35f0ce468946ccf69b264f2f7",
-    "corpusfm/app/web/templates/base.html": "541190f7f59b622ab050d9e0ff62495ab39f0af0e079c58299740ff37f287570",
+    "corpusfm/app/web/templates/artifacts.html": "4f448ec4e5953d28c57adca3776f8fc49608868b6316055dea26dec5e5b9cffa",
+    "corpusfm/app/web/templates/base.html": "599ee6d79c817f32e36664ce6c4609012eacd56f40fad0ca0c39d80e30ec210f",
     "corpusfm/app/web/templates/converting.html": "3eb6d1e2afa25b508099c13c10fbd807f691fb2793ac21aa0a9dccb0fce3fe87",
     "corpusfm/app/web/templates/docs.html": "7ed604676df505d0f2a2e00ddc5d6a9a37f28fdd6b9301d46026c0b76c8ad006",
     "corpusfm/app/web/templates/jobs.html": "ce9903d149123fb88905f91ee3fe9e5aa1997338579ded9698fd59687b3c045d",
@@ -187,17 +193,18 @@
     "corpusfm/app/web/templates/queue.html": "4926848ac1caf94f22ea3a17b9523d64b968574c5631b1be6ed32bdc0b2f9adb",
     "corpusfm/app/web/templates/reload.html": "b88b2106cf3ba573d06c096463ecef4db84d5bc9c43010451f7933e95cf066b3",
     "corpusfm/app/web/templates/runs.html": "0e5bab358818eb7130e64e30cf1dafa67be93ae85ef07a1b6cfd36dbb27aa983",
-    "corpusfm/app/web/templates/settings.html": "33e6694918675bd5af1aa10fab246dcd93bb31fad135e6c801a9ec93456ec08f",
+    "corpusfm/app/web/templates/settings.html": "c30b9dfbcf46837463ff5ba6d0668c08e015b68ab7bd494d8c214941e00479cd",
     "corpusfm/app/web/templates/stats.html": "cacd308a02ab0a58b5ce996e5ce10f35142655bcf255a63c9e6d7f55f625ec89",
     "corpusfm/app/web/templates/tags.html": "2ae20cd739b4491335b72b5a91f470eaaea17f07f878c295bc4cf127faf2f7d5",
+    "corpusfm/app/web/templates/work.html": "bd1f7e500043f867cc6fd4f5461614bf560d0fa56d734f4dd0b5585031a4f02f",
     "corpusfm/app/web/update_prompt.py": "4cea6b76890e96a8d17b4ac67d873e5c60bec354d17fca3c79f552f481c0cdd3",
-    "corpusfm/app/web/users.py": "272b188b10ea631adfbda46d22948026a10ea69f182531706dac8c11cdfe7e71",
+    "corpusfm/app/web/users.py": "da037568ef48a15fcee1cdb7faeee75a910960d37c7493ce97d5f78a7347658e",
     "corpusfm/artifact/__init__.py": "b39472986702e334d7a1ec2747d9a650d4ed4083bf253503ba10fc4eb97f1059",
     "corpusfm/artifact/capabilities.py": "7730b2b20950fd16a73dbda418c20fbf31a4d0dea4cd2d28f86888ff686ad124",
     "corpusfm/artifact/document.py": "be41911dce7e7584418c485f2e85cb4f7671544ec736c8e7b242d4c80a9fe4e9",
-    "corpusfm/artifact/merge.py": "3bc1944a6f99923da7cb7a66662e11309dbcd89e49a7e67e7b29edf18b64db94",
+    "corpusfm/artifact/merge.py": "51250b3628ae6c92b833abcd49f1fe38b66860c5704ef67dcb4d760ac39fc551",
     "corpusfm/artifact/readme.py": "18a5c5c70a50aefb230bc5eb75195e184341cbf2a917fba8fa2c960e28899e5a",
-    "corpusfm/artifact/types.py": "32f6dfb17b12f3fa345c34a08e48c3d5f91b87e8715457b1c0992980ee27916b",
+    "corpusfm/artifact/types.py": "b3f25ac5161199a32eb0e330f5ec193cf296d7057d389ab29eff3eca2f4010b6",
     "corpusfm/buildstamp.py": "7b522f53f8ff7c299dfba5293c7281b7a66c8c29aaef8d7328540d83414acf89",
     "corpusfm/config.py": "16c5e15159639fee4d7e54175d607db504fdd1943d31296be7e213b899661236",
     "corpusfm/core/__init__.py": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
@@ -207,6 +214,7 @@
     "corpusfm/core/addon/package.py": "7e7da2f4bee834887b8afbcbc439bdc9a2ce7ed126360eb09d97fda852a00873",
     "corpusfm/core/addon/scripts.py": "6b5ad3da1b3546364df5e9954a590368c76015fd6533122715bb824d93ff7b15",
     "corpusfm/core/ai_usage.py": "146a7495d7b4ea44b16e391b8bf2a92005be75fa142f1b846a70a8b49a806fb5",
+    "corpusfm/core/assets.py": "25c6053e9a517d3a1bf1b70623a6a57c2638827a06e051e6f0a83d4e5255b772",
     "corpusfm/core/clip_catalog.py": "6e365faf072e4b9f14378fb090864780eb54180bb561de00b8b253793b1a29ab",
     "corpusfm/core/clip_catalog.yaml": "4d8df10e63aff8114ccfb8fcb5c55bc66f9de0dfa476cd1b495301fb49d95cfc",
     "corpusfm/core/clip_compile.py": "8a91418ceb4d5b732af4f61eebebc60fe007bc007817b110cacf57b86b6cd5b1",
@@ -214,7 +222,8 @@
     "corpusfm/core/clip_gap.py": "9ddc4b0ad5cc3def3c5ae307154d3c7192a4ce2d9c32c9d0fa790025d88a2a1c",
     "corpusfm/core/clip_patch.py": "486f52ad1ad3967fcbcf80cd3365327052fe3bd0e7c857573a52b7f588b30282",
     "corpusfm/core/clip_validate.py": "f186a1285d9d0f3fd0c23a9c6b7fd05777f61c05c3b8c55e92e522b528426dc5",
-    "corpusfm/core/comparator.py": "2a4be3f20bf8136298dbe97459acdcdd7500311ec579f8ea7a16fc9b065ea787",
+    "corpusfm/core/comparator.py": "1e71142cf5b0c24840064e256d9091df5b617c7acd9a570218a0245bf9f943af",
+    "corpusfm/core/compare_body.py": "a27d85767e02248b6e1ac00a9e437cd071c59c4d0e849d725b4fa8a79188717c",
     "corpusfm/core/crossfile/__init__.py": "f6c3f46a24e279218156aaf11d858c8b5990e923bbac6f390616d67196bc5be5",
     "corpusfm/core/crossfile/_emit.py": "a48e168e7e19eebca497a64f62882d44754ada82fe65fe6b372e0719a4b2b94c",
     "corpusfm/core/crossfile/_extract.py": "ced500b79480efad95874f30e9b765cfdfe0caf3c8bdd49900439f80030dc065",
@@ -224,6 +233,7 @@
     "corpusfm/core/crypto.py": "fbee1eb988872cc92451d525c161e7b766b67493043304e47a6602c0bb706e79",
     "corpusfm/core/evidence.py": "2ec4d07393ed07f84eb7e269b007139b742b712252b811b0a49b92e7c3fe3257",
     "corpusfm/core/field_emit.py": "ab3330b0769e91709453fafa5cef58fd61a4b5f15f8c3e868ee5e9e907a56101",
+    "corpusfm/core/file_settings.py": "2fde60ef5a5d773bbdac7585994c6560f17dbad137689b77ccf87e47e016f121",
     "corpusfm/core/filenames.py": "3f51ad17985742ebd1808cf74d8947abf6c06e0472d8eca994aac755e2b85159",
     "corpusfm/core/git_formatter/__init__.py": "1c778eb78242878a421072d2af9a2593616c0e7089f42bdadeee8a09d02afc58",
     "corpusfm/core/git_formatter/_exporter.py": "0fd175a17b1f8c2df583ca22cf08861149e01a8605b019ab6b9f05cef021264f",
@@ -233,26 +243,29 @@
     "corpusfm/core/identity.py": "8991234bdba4ff5041d60d2e0abc0508c7cdadbe49fe02b242de6ff318c663f7",
     "corpusfm/core/instants.py": "039682d1a183e2eebe0ac1b024e63f495eba1b412362630c18cfd434f07d0a7b",
     "corpusfm/core/layout_bindings.py": "22521922d26dd31f5ec4991d19f5f88d9ec04e6f710d26467ca0f1b69535c90e",
-    "corpusfm/core/layout_objects.py": "db9e0098ab411aab30b241ea0b238b23e53cb9b23bdc49410ebcacc10422c22f",
+    "corpusfm/core/layout_objects.py": "fc03cf69458a5f227a1038b4d8d34d362a429554cadce8ade80ab657a86b17d6",
     "corpusfm/core/occurrence_titles.py": "c18603828cbd091c22f15a45edefed4b6c1082477ac2e62968aec79c0d1c4872",
-    "corpusfm/core/parser.py": "e8e6cf5a9bcd6fdb6e0833f89dd0aa500422b1af94e4d59a38b1c1854ec3552c",
+    "corpusfm/core/parser.py": "86146d2ef851f450df404de19192ccac5b3c10aceac1275acd14fa58cc3c84c4",
     "corpusfm/core/proc_lock.py": "28638af9b0fdbd16a397b7366b6a6f0ab9bf1d1f9724b5bcf32409543b9e3938",
-    "corpusfm/core/render_diagnostics.py": "1fdc01f5f3f871ffba87c3a97a65a6c6e2294d23f92a595768d24db6017e0ef2",
+    "corpusfm/core/render_diagnostics.py": "94514ce0b01758754db6bd5bf1a6c20ba0b8d565d134b05417e49dbfeb9150f3",
     "corpusfm/core/renderer.py": "6db47ec4765a9348ced678d788dbaa0e307b7475442a71f2d03b75136ed603b4",
     "corpusfm/core/rendering/__init__.py": "c2051fac094744d7a9ee6d8d8cd25199b0ee733c4a61f6ed6420b809f169b659",
-    "corpusfm/core/rendering/catalog.py": "4137218b2e85a19c5cf5d6d03826aed76d5d33cd78f1a60e570855cc27db2b4a",
+    "corpusfm/core/rendering/catalog.py": "bcfde3fad3fe9f25ab7e444593c29d3d33246bbc1537252b88b9d40f88369e7c",
     "corpusfm/core/rendering/hidden_chars.py": "ab7bfcea089e8aea38c5974205405f449b5bbb09a2957bc1640e6d80b2a457b5",
-    "corpusfm/core/rendering/section_renderer.py": "f9eb88fa971e583f6bd95f35f6e263a82f485af13aafe348fac9e5eb5744b2cc",
-    "corpusfm/core/rendering/step_renderer.py": "fbc90b5e233d3c35855057806e60f0eeb0da2e61c9dfdca8aa0e4df07271f0e9",
+    "corpusfm/core/rendering/section_renderer.py": "5eb6aeab60354771a1bb1d73f581052eb6f3c7df9e52c8be47449d83556ee55b",
+    "corpusfm/core/rendering/step_renderer.py": "184547b207acc8bfd36e8386c3e76aa1a944e6d9641744c10f827c83129a0a45",
     "corpusfm/core/safe_xml.py": "14fb374b8c0511ed206b6c55f70e89a1d2bd60fe1a254c39f2fda04fb0fe4db7",
     "corpusfm/core/schemas/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "corpusfm/core/schemas/registry.py": "96e41975add86d2a2a3b6570f6cd1e9484a666fef79ebc2fa0f8f5c47e9ab575",
+    "corpusfm/core/schemas/registry.py": "a946595b9f832faa4a42ce2b007a1b4fde03b18e3a95cd7a0969709d474c65be",
     "corpusfm/core/schemas/v2.2.3.0/mappings.yaml": "b1355cdcb357a72e1d2c0e244437518bcabe3483ee8165e16f94edf878f57aec",
-    "corpusfm/core/schemas/v2.2.3.0/rendering.yaml": "801e35146f115534e441aeb40d3b7c74a4608b95526592037ac0dd9bfcd13681",
+    "corpusfm/core/schemas/v2.2.3.0/rendering.yaml": "ed9f3af198b164b4a15b709b7b0588a45523569c10b561ddf718d568fecac49f",
     "corpusfm/core/schemas/v2.2.3.0/structure_catalog.yaml": "913766699e3dc98ba0c6dcf1ec332078ba17d6cd2648d620642fd43ee1010553",
     "corpusfm/core/schemas/v2.3.0.0/mappings.yaml": "e8df6c4a91564597f04c9853cb7145cb8d5ea70bd0ac186b5bd7f662e03def3e",
     "corpusfm/core/schemas/v2.3.0.0/rendering.yaml": "d077847237e090b3694b8609ea078e27969d485dc007d10a5ca7041596e1922c",
     "corpusfm/core/schemas/v2.3.0.0/structure_catalog.yaml": "2d695cbc7c56636942546c9aab6c567c30cae33ea36ea155bf1d085699fbbe07",
+    "corpusfm/core/schemas/v2.3.0.1/mappings.yaml": "dca5ab0f6f1e4c2405e892232b62f3d2f9c800575213c521677cbb99d6fd79f6",
+    "corpusfm/core/schemas/v2.3.0.1/rendering.yaml": "1c8a0997a6f8908ee381a8ff65b03752194d4381c61ab2744c9f7c4a189c455c",
+    "corpusfm/core/schemas/v2.3.0.1/structure_catalog.yaml": "bf4fac7cf6bc700de6cd6efaf078d394612eb7077801590a9ac5e16a65054858",
     "corpusfm/core/secure_fs.py": "5bbc308f9ade870cb86814d649c40e4ca9b5632e971b9d8dfefe1dc8e4a5177e",
     "corpusfm/core/servertime.py": "0ce2206f17cac08e7266aaff5770768694ccbe8334f5b916b049390711674a6e",
     "corpusfm/core/structure_catalog/__init__.py": "c6b418b5b570bc796dc7fca72bf0ec2b452cb0e3315a16f3fcfd869375a6930a",
@@ -262,10 +275,11 @@
     "corpusfm/core/structure_intent.py": "c6eccaf3208f8e8f68a911c6f5cc637c51fa46b365ddfb55dea11607ea6554be",
     "corpusfm/core/workflows.py": "02b236650331be561f253f17eacc0fe482255c364feb206faf23543fce23c1da",
     "corpusfm/core/xref/__init__.py": "9e14167a83a42acf629dd71653c58bafd365e57a1b71b96a022dac6f4e0c586c",
-    "corpusfm/core/xref/dead_ends.py": "1b080e752656b061d850fa9fdc9d833e54c3b3f067eff1c2a2a2cfe73e253328",
-    "corpusfm/core/xref/graph.py": "efbec167ce6c6108411ad91a5026f1bc75a84dd35cd44b46856b32722e2d6c53",
+    "corpusfm/core/xref/dead_ends.py": "5468066aa681b3eb2c11b064012e602b4e7cc1b758ebd96a47d52238549653d1",
+    "corpusfm/core/xref/graph.py": "654fb02f3b7ad7a1ea1c470bb9b30f01c3c2e4a61b258e02494b2305608d8f96",
     "corpusfm/extensions/__init__.py": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
     "corpusfm/extensions/export/__init__.py": "a9d98715670ee605d7e722545c8e547d286d82909332c6021b061162183fa63c",
+    "corpusfm/extensions/export/asset_usage.py": "5f3f04980d96afb91bec27c275b22aad246a0c217fadafe9fbedf044b25063cd",
     "corpusfm/extensions/export/assets/corpusfm-wordmark-darkmode.svg": "d8e9ee16faf3dd78a7c97be517a23fc648df62100e00c13b2204542134f11270",
     "corpusfm/extensions/export/assets/corpusfm-wordmark-lightmode.svg": "e83507c40717a91bbb6f9b1b266f8d707465e5933d1f87531673dd6a8e26e99d",
     "corpusfm/extensions/export/assets/node-icon.svg": "9f4a87d8fa668b26b5e5fcc5146a198321ddcb3b30c9a7207e029aa0e44cb810",
@@ -274,24 +288,28 @@
     "corpusfm/extensions/export/construction.py": "1389af36c853b5f8ac9e2381e6be5e7a06c6229a0a8d79b3df648912d8dd0a75",
     "corpusfm/extensions/export/contracts.py": "44586b983070d0bcaacaf522bdbc1576ebbe79e855f4bcb0a0586380530e607c",
     "corpusfm/extensions/export/coverage_gate.py": "7b68c756322b0b1bba21fa164c5ba1c9303ad76039d1a2a988ba8f3ae8630b7b",
-    "corpusfm/extensions/export/diff.py": "6846ee0c19a4d91a4c1a89cd6177bb02b60aeaf3634bbac535c46f8ea8ec61cc",
-    "corpusfm/extensions/export/explorer.py": "0d011bc940dec4bf009cc85e567b09e1bfbf89366ba7491844b3704f395e4359",
-    "corpusfm/extensions/export/patch_build.py": "a4c3da2487163af23a332825fe81a1241b79839aee788de6143b321fa33c863d",
+    "corpusfm/extensions/export/diff.py": "3b10771fba3f06d30971b03d22c1e97e0f62603e46a953f6f98a52ee47131eb6",
+    "corpusfm/extensions/export/explorer.py": "decc5c47b1479aa8ddc9f0bc71a39a7ccc89c41e277512ed57a2adc9dca84cf6",
+    "corpusfm/extensions/export/patch_build.py": "9502148150791b790e8e3279a0384cadaa196e7ba83f856240eaf1437896f1e2",
     "corpusfm/extensions/export/patch_capabilities.yaml": "493bb4ee47af57ed23469495e23fbece29c8fd2d8ca25530ee1b3f1432040600",
     "corpusfm/extensions/export/patch_coherence.py": "16122822f897fefafd3e9fcc13b82e2a67afd4b1643194fc5f0a2398b1ba1637",
     "corpusfm/extensions/export/patch_simulate.py": "1ec9030687cf72cb02b3e692d49d3b568785f967df009efba1646bdbe83ff98d",
     "corpusfm/extensions/export/patch_verify.py": "9642a6cd23801ad9f9e1cc1229da689ad7c5f4530abc66fa560337d6f72b2df7",
     "corpusfm/extensions/export/resources/cfm_delete_from_documents.xml": "be2ea725a750f9ae2b889249c58e72c44d4a90310887e690549d33655a2a4a9b",
     "corpusfm/extensions/export/resources/cfm_save_to_documents.xml": "50dda13d06c4f677e06582b249b5db313fa12079be5e5df19335ad04deb7a65e",
-    "corpusfm/extensions/export/script_embed.py": "84212a252519f35d1b2ca01bf74500d7a5a5c37953aa6cb0906759a2ef220245",
+    "corpusfm/extensions/export/script_embed.py": "27024d911f981fbe1991693b668d425f17cad7453242092920e1efd3ee8c7478",
     "corpusfm/extensions/export/statistics.py": "a698d4d67c81d90f7eab1a9a266108e4a3d3895eae489cc4da972c2976237f32",
     "corpusfm/extensions/export/syntax_palettes.py": "d0109a0eee6c32a9720da40929a6c89c9501a059c93f9d1c475859cf8f58032b",
-    "corpusfm/extensions/export/templates/explorer.css": "6a324d52548bc334b2afe3065abc0471e258432611e3b1fa2a8dc1e443e54ce7",
-    "corpusfm/extensions/export/templates/explorer.html": "f49ae9ea65a450eeb09b2c8736f85b9743a6a02ffdea121a12ad20edf9e8aff7",
+    "corpusfm/extensions/export/templates/explorer.css": "113fb5e1a532194cf303bd5b38a830b8a534e2ac9c5c71f84e2025323dc85e96",
+    "corpusfm/extensions/export/templates/explorer.html": "82ce7e63ff9e7ee3844a37ded21842ff35f589c3c5824774d22637dd215764b6",
     "corpusfm/extensions/export/templates/explorer_graph.js": "13b6ef61d8ab5addb625af28086e9a1b3a25405abd2b3c323e2383232d6469a2",
     "corpusfm/extensions/export/templates/explorer_highlight.js": "8121d8b9bee1790e6e519ea594f622480f5cdf4fe9b81fe4a73c0b0eae0c992f",
-    "corpusfm/extensions/export/vendor/alpine.min.js": "689f513978d11d69f4d33794f7296c9a586a2e55de79bb447cddbc3f474f9f07",
-    "corpusfm/extensions/export/vendor/fuse.min.js": "e3621b53cb77b4ec306dec41ed95511e6dd80d17fae5a04f3e346d214b9f8f92",
+    "corpusfm/extensions/export/templates/explorer_layout.js": "302f6c6ca87bb609c737cfecce88e5ccbcc34f4b82edec9027e306b9756ab221",
+    "corpusfm/extensions/export/theme_usage.py": "2a48295e8ca394653391e75dfc32a5cf02eac6a0930bbe120a922e5faa507505",
+    "corpusfm/extensions/export/vendor/LICENSE-fuse.js.txt": "cc807e3caa26cdee316bab2ff6fdb508a2f619b74959fe59e513ef6e61635ebe",
+    "corpusfm/extensions/export/vendor/THIRD_PARTY_NOTICES.md": "eb0d412f7d71103a386f8c9435e9e75acd6900ccb300d397c6ec6b5905b96bbf",
+    "corpusfm/extensions/export/vendor/alpine.min.js": "b4036e9e9ac22fa6f6ae1ba292e015e1f3e9c85d0d79e73e4c8eb9bb139b522e",
+    "corpusfm/extensions/export/vendor/fuse.min.cjs": "544ef125b4c80b83bd6dc9ac11ed35d7b9b38a189fad261f0871db2294969164",
     "corpusfm/formula/__init__.py": "ea79990d5107b0b334133eb1858a5dcee3e6a4fb315297ad061e773f1def0431",
     "corpusfm/formula/_analyze.py": "831dac85eee32eccc961605a08dc6f58e8f9cbc30eda1129221c14e1948e3eca",
     "corpusfm/formula/_ast.py": "b722d8420462ab6f7cbd2926dc20f92d8f0c6aaae7a2c2c81796d63c2706caae",
@@ -301,10 +319,10 @@
     "corpusfm/generation_jobs.py": "59b59d4a6e9c13da1244a8c96d3d3109cd193a7110f1e74deb02feaf0b7cf928",
     "corpusfm/ingestion/__init__.py": "94782b40689ea6c43623ea28e2ffc7234670d7996e8de90ae128eb0266941c6c",
     "corpusfm/ingestion/clip.py": "49c43be5f4b495d84a27306f17d2e98118b2e465531d37d83f66501cdd912193",
-    "corpusfm/ingestion/ingestion_revision.txt": "d29aaa34465e715706aca33ba55e0bd8fabb81643c6f81e8b2b12a6393f087f8",
-    "corpusfm/ingestion/pipeline.py": "ff4757cbbe76400498aeb0b125e2dcfb8b38fbce45a238a193e3e9c9089df47f",
+    "corpusfm/ingestion/ingestion_revision.txt": "5f7de098b52bba8a4ba336285d3fe8505861e6be76ceee7c14c8bda2c614cc3f",
+    "corpusfm/ingestion/pipeline.py": "365492a83a1f4e3efbbef01bea6ccacc9ab323b992058b55c2dc43021cdae8c5",
     "corpusfm/ingestion/reabsorb.py": "65a9b42234570b6bea35d3c01b0793e9b60f6b61772666e4625d7a1e7b699f75",
-    "corpusfm/ingestion/stored_derivation_inputs.txt": "20ab8f560bff568b805b412e6d2b446925dbeba686bec5ac431ef1178d1b59e4",
+    "corpusfm/ingestion/stored_derivation_inputs.txt": "1b32b4038b690007f2d040db9b1ab23345bf047d8ab996d9541578790d664848",
     "corpusfm/install.py": "4595573600cab60305f5cdb87ab65c494bf0f71ce2b18fffd9fc7d01d9cb0689",
     "corpusfm/lifecycle/__init__.py": "26ab965c00041c0e8492d8a633b08261e3fd4384bed5bcfc5cf64f528ab90767",
     "corpusfm/lifecycle/__main__.py": "e34737246c4338a78411d7cac39a3a03c13fae12bd7c5bfc01896677e9e0b5c2",
@@ -376,9 +394,10 @@
     "corpusfm/logging_config.py": "3ef31f0f285b5885f235a8b013f5a2120b32ee2033242c7086d9a5ff0cd76cdc",
     "corpusfm/mcp/__init__.py": "f50a8bd59b3cdee31aaaa8984b5fe75a7f0df1c757c001a84691a46887872131",
     "corpusfm/mcp/__main__.py": "ae126d789c035a402ceba0d3ca14ab4d134ae5a261d94cc63a37274c6d822620",
-    "corpusfm/mcp/oauth_provider.py": "57464736c91d9e8798dd4d5fb263dad8638e21db5e22f0d1db03a9a759280084",
+    "corpusfm/mcp/oauth_provider.py": "c5a5238edb8aca822593d6b95cba08ef290b75795065eaa434670156123c5df7",
     "corpusfm/mcp/perspectives.py": "9e61506dc599288a471ae3618dc7f2b0c5acab04df34078884e860db8270bc96",
-    "corpusfm/mcp/server.py": "5d859f8d3963315d378c32769bd1d1b762c43d6c4718215a2cc45037ff912e3f",
+    "corpusfm/mcp/server.py": "b26aac1dbd6c5c3d9451da172647076d2727f295c0442817729b1fc1ad6810e5",
+    "corpusfm/mcp/work_tools.py": "c63b7312714465a44640efd71bdb81c4497e65464ee3441fbbbee211f14e301d",
     "corpusfm/runtime/__init__.py": "784a4844bb15a4559b49addd60f584fca7d9fa94f57633d38bc0969f161e8dcf",
     "corpusfm/runtime/compose.py": "06d8f8d235316e076d2c93f12370399a00eb589710b6f82e5481c3c570f521ba",
     "corpusfm/runtime/context.py": "d4180a4c912b3a12e9df91569fc41977614f670f3519e627afadfff485812f84",
@@ -391,14 +410,15 @@
     "corpusfm/server/ai/_endpoints.py": "236437d4c15c3f51021d313aaad6f05f1ff99763df66d0c441faba57e36e799f",
     "corpusfm/server/ai/_watchdog.py": "85b5ccb9a6c1c8e26ccc0982f5b3de1fa48c8a0d180ca1740a3cf8a22003f623",
     "corpusfm/server/ai/exemplars.py": "f9312c5dd8e666e062f7cf29cbec570f729551e3059c7836cf5e8fc07638a15b",
+    "corpusfm/server/ai/index_telemetry.py": "013330cfa26b777f85c841a88c285e1ec6e2dba212351557f5c2439f447d328c",
     "corpusfm/server/ai/patch_ai.py": "d5ffdfd59bdc94919e5be95cea894a8a89a72c480c34cb8289ffcca056c57361",
-    "corpusfm/server/ai/providers.py": "e62b49b750ee7385d1aee0eb2d296edf984044b736579b505553b682e26cc346",
-    "corpusfm/server/ai/schema_context.py": "238b7a2b5f16cdee987bab8c4f438bdf103d6ed40fa367ce3343273f64a542dd",
-    "corpusfm/server/ai/summarize.py": "f4e31df86e26cc738a964a8bd1b458fbf9ba6436b61dac4ba3bc0def8c3924dc",
-    "corpusfm/server/ai/vector_index.py": "8ac76e34aa9ba26b9967b0a63724c0c7a8887d572d506931bd40a5c83fb0c776",
+    "corpusfm/server/ai/providers.py": "890526833e1b7fd8c140410efa97ecc52854ae2a52115486f6d18f691a5c0305",
+    "corpusfm/server/ai/schema_context.py": "52d672a99a60acc99605632c6273619c3143f8a8a5c451047f4e3cf025d2be26",
+    "corpusfm/server/ai/summarize.py": "571ce689c47824ef88571e70b44483f2ec5779bfeb1792de5edfbac708acdc9e",
+    "corpusfm/server/ai/vector_index.py": "2ce608294ee28b73e199131f2a08111ce51c755413fa3f6969e976c304f6110f",
     "corpusfm/server/ai_env.py": "c846d4d20af472b8640a9b1093298604fbd87eb8dac1743827e34b634fa8ab9b",
     "corpusfm/server/apply_metrics.py": "d3312dc4a13c87851bad1c347db0b2f6f25eb8e5076cb6be1ae4d52568918e5e",
-    "corpusfm/server/artifact_delete.py": "079ec7629b8c7a3e9e02f1b31036faa8d427308bc01d8121af825ca7719197d3",
+    "corpusfm/server/artifact_delete.py": "508424ef51470692f9fc563665eaa6242456afd045066e4605b90e010cb9b94b",
     "corpusfm/server/audit.py": "33ce23bd0d9e07df08145af70a6191c603a46ae3610e5dbe0c59e42482670f78",
     "corpusfm/server/availability.py": "7e0fdc28151cb24db59503c7450d406fc7068c4a36cfe78bc91554c692921978",
     "corpusfm/server/catalog.py": "79565b1b130da064f7e5e53eee726dda19c11111698f0d217a48e9ef5c7d0c0d",
@@ -407,7 +427,7 @@
     "corpusfm/server/cli/cmd_archive.py": "1dc906072f818d53985de0d94a15ab0f7d0b29ffe0ed24f51995b3a5cad5bc32",
     "corpusfm/server/cli/cmd_compare.py": "14c5aedf69f2f3ffbe31461a3163f0d9bede5d3cc861013ba664cc48bd989980",
     "corpusfm/server/cli/cmd_diff_companion.py": "d8570d952e41f8413e6b15cd436e1e91182ca09a58ea5be2cf48965bd6484da6",
-    "corpusfm/server/cli/cmd_export.py": "2fb768cb0fb0f81d0a4412c45ed3bc4d31154bafc6664cfe5a37360ac4d633ca",
+    "corpusfm/server/cli/cmd_export.py": "015a4e18a58d5717189b79154f61819fe2bc6999433dcf002d958f0adcb813a2",
     "corpusfm/server/cli/cmd_gap_analyze.py": "79553cdb48e24cdede06e7a311af1eb12e12105bc6e9ed9bb4a39a7c0ed8bb19",
     "corpusfm/server/cli/cmd_ingest.py": "76e97b362ec02969e124839fd488a8806d8ecccd4f22962039f889bedd40b2b0",
     "corpusfm/server/cli/cmd_jobs.py": "c2b01b5aaebdd4817caa955cd93c8118cd2b39fb33780351ee3df7bf2929a11f",
@@ -423,7 +443,7 @@
     "corpusfm/server/data_access_recipe.py": "b55bee65ea30c1441ba6ccf9cf8f8be083eb6168b75904e374ea5a2fffeab69f",
     "corpusfm/server/db_helper.py": "920cc138b4b6f2b5b57925b4ccfbbd7c0922ea3ba49bade1b6a757263d244d62",
     "corpusfm/server/dry_run.py": "f683830a93d9a6be7cacf8ac66c0b0cd56e92ac30a45ee31d8e8446fae3aa81c",
-    "corpusfm/server/enrichment.py": "65a5a34d819c978dbdd49db7237dcc24f2c9f6570d8f31b4b45758b8821579f8",
+    "corpusfm/server/enrichment.py": "def3eb0c79b9d3bc55e26819b0db7231cd31e592045859f734696b4e51867928",
     "corpusfm/server/file_discovery.py": "8eb60bd3c430ebf1c8a7119bb51ddf3c0a046e447a431eb36f5cd636d08c7793",
     "corpusfm/server/file_readiness.py": "c643a904c3951c34031bd537c93dfb40622d71b9b973c630bc28c94c4e719e54",
     "corpusfm/server/fm_bootstrap.py": "42be0c461f442aa9a36eec8585b18192282e1567936ed8d5d8e33973e7a15033",
@@ -433,11 +453,13 @@
     "corpusfm/server/git_targets.py": "1aa37b7485a3ae577c57adc2ddbf58be741a257747f0ac1add070115deac9353",
     "corpusfm/server/health.py": "f86448977ab7c9e2224847432d0ac796bb38af1950b2afe65cf781ba415595b4",
     "corpusfm/server/history.py": "c5196044e19481af0a830db01f8213eac8447a791579c33bac9b6b701d5b087a",
+    "corpusfm/server/index_cleanup.py": "7825c15e825eb0b50d39a1fca969d3c9b558fc1cf93daf55e5f04134bbf9befe",
+    "corpusfm/server/index_upgrade.py": "fb9fe33617bfb79b1f736855c33d13ff34ed92d9071a48656e2c96f16317a4d7",
     "corpusfm/server/jobs/__init__.py": "673edfe0345b0935a7550ce4bd64c01f958e542af414b6f3f7ce2f85f7e425a3",
     "corpusfm/server/jobs/config.py": "426136045fc18ee40e9ce975930c28df8fb45bd0213303033c11cce7af2e8a07",
     "corpusfm/server/jobs/history.py": "0a3fece2e1e5b427f5fb941538a76968dfa3156a92a06433c3d1d6eae8d7b397",
     "corpusfm/server/jobs/run_queue.py": "141e96b2800db0b34fe0312bae0ead20372cf1573701cd1949960ee06ac8940f",
-    "corpusfm/server/jobs/runner.py": "cb386265e2b8e55ab3f77e27e7732208ce005a220ba67d7cd4bd2db97fb4c8a1",
+    "corpusfm/server/jobs/runner.py": "9dc710768f79fef6410cceec7e889699bf33220fc71eef01d3e81baf23d8083e",
     "corpusfm/server/jobs/schedule.py": "68095fc91082eca483acdca9a66d99a46471ddb8b560ea1e88e9ad82d29fedde",
     "corpusfm/server/jobs/sources.py": "21786db846f7d3b36dd6307413e252c383438825e3b0df7ebbdb9a66d4a8f7c9",
     "corpusfm/server/jobs/state.py": "85f023d80baf29af9d0f77cda47fbf1d0070abb52ae38685b532dc8c5fadb774",
@@ -445,6 +467,7 @@
     "corpusfm/server/jobs/validator.py": "12a16bd15e0bbb0a4edaa8f937cf42efb2c56fca4f876dce13fee091042a26b2",
     "corpusfm/server/jobs/webhook.py": "50434643ac93df4b7daf25885e14435f77e306b8fb3511eeb65d7ab96428ab99",
     "corpusfm/server/latest.py": "440a012396147886f621da1d6c99b25ef05e04002f2b0c31777da8bc67056c7e",
+    "corpusfm/server/literal_search.py": "a81d77d415c217abb1d1a3630de535dbe598a4b7ea2110129313474eae982aec",
     "corpusfm/server/log_access.py": "6a09731446ce678b5b3aaca1cae6490bf02aba335d63e04a9eadaffaaa3ce367",
     "corpusfm/server/mcp_status.py": "f27b3f37ca69c018363988c59d27e253b2ca672ffdc796acca9dd0c3d108d165",
     "corpusfm/server/metrics.py": "184f18e3deadc08c2cb10b1275faa6481135ade5d856216eb040b895b5545ee9",
@@ -456,10 +479,10 @@
     "corpusfm/server/oidc_secrets.py": "aa3df0891e54fe0e2fc24e138dd8956cd367f75337c07dd2d5d48a0f33198dc2",
     "corpusfm/server/patch_apply.py": "fb10d6ae55862c2bafee42514b11d9f9fdbb3e9f7a3fdfca0fac6e2e5532e0df",
     "corpusfm/server/push_tokens.py": "ce65d3be1164ccf07ea1906efa2d76860e61096600b992691b36c3b0572ac0eb",
-    "corpusfm/server/queue_handlers.py": "1938e46494a8ec81002daab6a4be8febae83a374e8d7e320fab8a2b026ddb717",
+    "corpusfm/server/queue_handlers.py": "9237d4da205a159e9a9a04905ec6ad16ab36cb631afd7e5a8b120cb4e833ac42",
     "corpusfm/server/queue_workers.py": "77c4fdbbde0166c63499e595d49128b25dce157cf4edebbd9072d76b482505d2",
     "corpusfm/server/readiness.py": "d6ff9140e049deb8b76b58fb7185a170652724c34efd8de4b81d165c306df756",
-    "corpusfm/server/reingest_requirement.py": "0b43375961395f7df1a2ec60df8cafb197de9d9d6d2e4af42daebd528aafb4c3",
+    "corpusfm/server/reingest_requirement.py": "e9b65e44ceff7ef343e26132ef4ecfe19824f6e19de7f7ff92c47d72cb975b19",
     "corpusfm/server/remote_servers.py": "b77b2f34060464d24c44315db34f2fc7d93279eee456506bef5b33bdbe361862",
     "corpusfm/server/scheduler.py": "bcc1929d83494e7fb9d01552152f7a5af78cc076d198e332036f07f3483be7a7",
     "corpusfm/server/seed_artifact.py": "7355f5f525b9d0cbfd3d142f07d311d123874a61aed48e03b2e1c21148146b3b",
@@ -468,24 +491,29 @@
     "corpusfm/server/tag_integrity.py": "7b23046f05e2d563b04279f6c275353bea232fb11cef2b7d74215933f2817b3a",
     "corpusfm/server/tags.py": "4ae4ac7f1ac76fda4d40cc65ad339a39bfc3f802dc33b00e47158fc78aa22793",
     "corpusfm/server/tags_store.py": "9661f5d2fb03c0c95baf7a73d0cff095dfe092706e9655dced69504ab250c8b7",
-    "corpusfm/server/update_notice.py": "e9fd1380c8d3b759d7aab53a8c6183753c9eb356ccadf13b0621288fdb20ae6c",
+    "corpusfm/server/update_notice.py": "05d8dee485465f05ab16520eee1371503cfbce1e71d02ce2d45656a8542e6e4c",
     "corpusfm/server/update_observer.py": "8ffd81af24ab4a071d3fe78f49c673f63bfd9738a9a8d39542b4788c34a8f2be",
-    "corpusfm/server/update_service.py": "950a5652673eaa3fbe34a0021f8634ccdc7f45da765b7bf163c28199d571a253",
+    "corpusfm/server/update_service.py": "6887e3bc33aad653aa612ed65295b591918aeb8c8be6009517db3514da8dc1e0",
     "corpusfm/server/win_db_ops.py": "e45e092dca905e49a9a891938c0c2708b64bb7d480c5290b5d9f8c116c0f70e1",
+    "corpusfm/server/work/__init__.py": "d1f27148b679e35e438d0df33d1490248d2af1553729a62857ba4cb5bac5bc2f",
+    "corpusfm/server/work/compare.py": "a37de6a12fc46c694eb2ae6d9e7e2470d10dba97f25f40b282374d16ad162434",
+    "corpusfm/server/work/continuation.py": "7c8bb2242bfe919ae258c498d2344bc60be1532e040b247c13f79efc7b96f9eb",
+    "corpusfm/server/work/service.py": "30eef34e908407ca5d4714f82d165486d353f0d977f411ce4986bbc5ba0b3a32",
+    "corpusfm/server/work/store.py": "01c2b7fd60d2eabd552dbdfc37ddaebf7cfe4430588bda63d1ab859f1698f300",
     "corpusfm/storage/__init__.py": "9251284ee65787074228b98b94d2a0abc7abb9c4823c4981dc792b0143d22dd8",
-    "corpusfm/storage/artifact_record.py": "7a7fb01663a77ed2b4e26f80eaea069c91cbef028d9c12ccff833d9cf2707adc",
-    "corpusfm/storage/artifact_store.py": "68886178fa018f0c069ec1cb2370bde354cc2262026bbe70e8c0c793e4b4565a",
+    "corpusfm/storage/artifact_record.py": "b272c11395ce96b4c686b5084d27497d2aa7f5b1c45974b913b68c42f8b53b97",
+    "corpusfm/storage/artifact_store.py": "72c1a46ac7e236e7f2e7a0d8361a03c22db1718d13a8f10a900a19dc4bbdb37a",
     "corpusfm/storage/backend.py": "a15b0c62b057c1a9f32af140181943e08efcf288769d53dbe045356fff784fe9",
     "corpusfm/storage/db_schema_build.txt": "d0ff5974b6aa52cf562bea5921840c032a860a91a3512f7fe8f768f6bbe005f6",
     "corpusfm/storage/engine.py": "5faee18487dc36085ea8283006f4fadcfb23faa356b90586d8fce65cb7b3fb1e",
-    "corpusfm/storage/fm_odata.py": "0b71fe58c09f3fc6f7caf385ae0f536ad8b9ae0698ec94e254f334e6027279d7",
-    "corpusfm/storage/fm_registry.py": "8ba0c6a50c1bbf9dce6fb3b7d95668c4ed2d767615e77518f5bada9ee65aa956",
+    "corpusfm/storage/fm_odata.py": "82059e4c8c5137137bc7dfafbe5a93be486201876d0bfbe0dded5436f50cc9e8",
+    "corpusfm/storage/fm_registry.py": "733842e907ea447093183d6ba760f0c674e9d3a70c0780c6ca92d20c7de4bc5e",
     "corpusfm/storage/git_backend.py": "5dac257f110abab25f16560adce473078ea4b889b677b2ff2a3382a4f2413fa0",
     "corpusfm/storage/job_identity_conversion.py": "1b8a17cd73bf08b6ec38ce5e84b0387aea91d6e033a887c8b899f44769b3609e",
-    "corpusfm/storage/local.py": "a6100597e3ac3ae100a929ce1cd85c7d3d29b1367f899a37530ad2fae2b8e943",
+    "corpusfm/storage/local.py": "3d2eec1f79395da45644545d7ad1c638882260348fa19acff792ac71794ac573",
     "corpusfm/storage/projections.py": "8f2257b78001f338dd3b40e88417783e361a6d387b9196d930df89d4ab573c78",
     "corpusfm/storage/queue_record.py": "a17ed1e4d3841121cb4f914b0142d1d37d269aebf026ecd1d4be0b267a8fcde6",
-    "corpusfm/storage/repos.py": "23666e6576a110c09d762984a1983e24f81db65806f298aaa4e8628e4f260a78",
+    "corpusfm/storage/repos.py": "67764fbf21f83d334c0a90a4847bf29aafbe1599924f416d1bbd07ff38f31164",
     "corpusfm/storage/resolve.py": "57c4d88d880cbbcb4f49ff8048fa3f368da748424f44c05eaeb6be48d5276479",
     "corpusfm/storage/storage_migration.py": "803aa3370a546896326d9498b0da4d6292e97a3855caa7ed2d3f8dba26b21d1a",
     "corpusfm/tools/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -494,14 +522,14 @@
     "corpusfm/tools/xml_inspector.py": "66b2cf8e2970c74bc56ef6bf8ba50efde97c9825564813287181c4b3e09f87d8",
     "corpusfm/tools/yaml_tryout.py": "ade6d820d2a981785a9104a12f9439690cc45f74653853ca2a7d1b37bea51e6f",
     "corpusfm/updater.py": "ef2f87026562a99a549f4183a967be5ddfe902feb4a73739a1da10ec0bdbe532",
-    "eslint.config.mjs": "306c98cfe14e33421b924a041584afd062309c040cbce90cb429311b0eb2aa03",
+    "eslint.config.mjs": "4654d2a4a929afdc02e55e28ff0a402959ad9c019de68cc69a2a8018a148602c",
     "index.html": "f12bbbf2f30f19eaf5cd77d6771334e42bafd57c00bc5a0bcf3267c44f158966",
-    "installer/SPEC.md": "619aa3d942a47d10ecb1e48ac9e535df9042b57eacfe7562deabe5d0dfa2cd96",
+    "installer/SPEC.md": "c0100259bf8f032041439f21d8303048e58f2da5ad0b99ebd1b0bc18ee90bb0a",
     "installer/bootstrap/linux/bootstrap.sh": "e170318989e91936ba49491cf5b51dfbe1434aef7fe0684525621692efc74bea",
     "installer/bootstrap/windows/bootstrap.ps1": "18a47739538604796e2e4b5217a35d2dff854af75d0e38ba7d25ad96552c1344",
     "installer/build-asset-payload.py": "e9bb9f3ae91f90ff609fb5a79d03aa786a8f9a26256127df0a5aad094803abfd",
-    "installer/constraints-server-py313.txt": "0e0545b2b9e5a9cfef6a6a88ba5f8e6fb329628fe15590c886e80ceb9ae0c5eb",
-    "installer/constraints-server-win-py313.txt": "4ac729a0753ed95c26d7044c41bcac5fea9fae4ef30190962e2f8f5981250827",
+    "installer/constraints-server-py313.txt": "07aa2562c55c07bad48cdb1863a4792a536b5e6daf1b8e1c47e61fb102f3177a",
+    "installer/constraints-server-win-py313.txt": "7ee1ec8677727d84ce17cd64185ab6157b89448b31c7b0bb70890675e6da02db",
     "installer/linux/_cfm_lib.sh": "315f00c0514cb4cc7ad9832ecee653e8327100ae3d0138832a1e749d1f0486bb",
     "installer/linux/cfm-db-helper.sh": "20c05f7dfd029376da58227d4f703ddbf63f6d2f11aae813b3a6880ff09d829a",
     "installer/linux/cfm-proxy-exec.sh": "45c91e6da06b060c116fb5c6aee180aa6d041970f718f1618ef89dcd9c300346",
@@ -511,10 +539,10 @@
     "installer/linux/corpusfm-proxy.sh": "050e96a1af3d0c975274fd53f35d0c6d86f44351ab314647af840e02f639c197",
     "installer/linux/corpusfm-recovery.sh": "c213caf789d255fbc6e828f6a07b7b2d39c73ec5be0981105c83abf6fa841bad",
     "installer/linux/corpusfm-update.sh": "161bc4c98fa6be8d4d7c17d1aed17181b389ea1d421b8d71202a834e8245ac24",
-    "installer/linux/install.sh": "7658f88c45ee8d8d9c2cfeeacb7653cc08421ddd6d773fec8d8632224e6a8969",
+    "installer/linux/install.sh": "07c3d7a2689495158f5d5d88c2811a1d44726ebff866abbc7dcc1155cea1f73b",
     "installer/linux/uninstall.sh": "757b37dcbb5f15b418597c3f7734108f37f99249426ab4fbec795ca42a0dd022",
     "installer/package-installer.sh": "fadb8e9f75464562d31f701c8a28949e032a43a4a506b00cd7aff690947e91b5",
-    "installer/requirements-server.txt": "abea698b78e22153851894197613660f8b9258081bf5e9245a963fa6d68ab86f",
+    "installer/requirements-server.txt": "acc849b03cb8e629ed6666787df589270bf0eee9f0fbdd52620110c1f3407e3a",
     "installer/windows/_cfm_lib.ps1": "a34e55033968d8a05c91692aa26baeb2b01180bcbb1515562389dceda870ead9",
     "installer/windows/cfm-proxy-exec.ps1": "e7e84f7e45cdc29725bdf881284e632d19c23914d2c511b9d9deb8b9e5dbfee9",
     "installer/windows/cfm-verify-bootstrap-handoff.ps1": "b7edc31aec45e623def0a4f3967507648a67143cddb599da20f627d9bec05bb0",
@@ -522,12 +550,12 @@
     "installer/windows/corpusfm-proxy.ps1": "d9b97664083043ec7a13b90820908e8a7cab95ee1d8e67b72f49c203bc3f4ffb",
     "installer/windows/corpusfm-recovery.ps1": "929e4aa6a885e9bc8e488e32ec52dae084aa553d7bf55f144fed4793fe585ec4",
     "installer/windows/corpusfm-update.ps1": "122b13b7f5744ccafca88b9a2d4987d9a04052a32d4062b5c7da1fd133aeea7e",
-    "installer/windows/install.ps1": "df548e1341d087b649c8ad34763c4e533ac088b0e59d361f02474e11334a5057",
+    "installer/windows/install.ps1": "ed6eb10cd4acb8c95c08735cc2ba470fcdf9184f06ca97ab559715f6f79e49d8",
     "installer/windows/uninstall.ps1": "e8eb6230613098310d3df08e63ee78052a22dbdb6129ee8719b09e68a5ae5ab5",
     "installer/windows_signing.py": "a3c968f98c7aff01d53be3ea8c9bc50283a8050dd7dab5e28f2a699ebad209dd",
     "installer/zip_deterministic.py": "e46db034dc98dce320491ff5bd6c45fc2af39c62c093fbc806a699c4db4f4079",
-    "package-lock.json": "ec7b4220cd66d98184ec8483c395f8f82de772e01d78c7e0efd1fbe1f63cf486",
-    "package.json": "b8472221be42e04c90804c25df3148f2a5babe1659aa1573e4512e5be15aa036",
+    "package-lock.json": "e0a535101d0b7022d4d27a075272f1467fe20ab23b1aa10b7dcc0c4cc6857697",
+    "package.json": "cfa9f97d331f0960eb2048d6ba870f53d2eae129fe9acea6494c3f346bb91f04",
     "public/brand/corpusfm-node-icon.png": "210cdd330eea500ccfdc9281aaf930576506085342e13aafede0da02830d21c0",
     "public/brand/corpusfm-wordmark-dark.png": "638fff0fb49dfeed3985633c1f20d3ce8737a7ff807516d5dd77d6d2322ecb45",
     "public/brand/corpusfm-wordmark-light.png": "daf007084ad56030331fc223c554a06fb30faccb198501d532ed37dfc716328f",
@@ -536,16 +564,16 @@
     "public/screenshots/artifacts.png": "bcc9e7b2a05971108e3f6aca1cc1d389dccd769eda72cbd50f2911703a66ea93",
     "public/screenshots/diff.png": "8cd8b63850650eac2e63867db53d63216a06bd24210863e7745c911709c221d6",
     "public/screenshots/explorer.png": "7bc18c39f10d81748c0679a7169a4679e60d6a423abb0f2df5e6f55014f1d679",
-    "release-build.txt": "8435f887e14149d80f3f6bc1da8bfef8ca7c0d99958b56cea9bb9c42d023633d",
-    "requirements.txt": "de35ad4921dbea3081d2ecf6a9b214bf801806c4103c9c9b6dd0fb6fdea1c08b",
-    "scripts/_release_gate_live.py": "335454a6e3e43c5e0375f7524a33a60647a862637e41dcba453cd474ab7d15b5",
+    "release-build.txt": "3efaae0b4d0b6b9b11def577d7da48c13467c97119a5fa0b4466319b0707c5f1",
+    "requirements.txt": "6d8ed7ae90e656fdaed063028156a968c201c27697d2cf0729d44469fcc63165",
+    "scripts/_release_gate_live.py": "b3f67885c60997915b5ef461540c861eaad38c3d54e335fa815199c90b596d07",
     "scripts/generate-docs.mjs": "96f9fa72384472095a217ee27967ce7b9c50623c2c118c6498e3e12559955971",
-    "scripts/installer_release_gate.py": "c96e7c90c36dd928362eb5bb701b1ce385b8c1b44c05e5e14f4b1db06d81b107",
+    "scripts/installer_release_gate.py": "0e46ea87b77ad0ff37862131403449caec3ad42ebbe9657139161492aa1ddb9b",
     "scripts/release_trust_overlay.py": "66b7e9b1dd357947f0bf2a7e579f1ab1da623226270ae719f7708e52962f0030",
     "scripts/write-doc-routes.mjs": "cd42bc0a767bb971ad8dd65044c837deabb31c3eeaef293729dd2f0595c4b95b",
-    "src/app.tsx": "d2c4fdd473d20bbfabb84cf284b34c7e8e8a729623f7f2b60b4f0997387347ce",
+    "src/app.tsx": "c1bbe9274092625fdbbb375c1b00e1f467d8f053dfa9ac7ffde42ad26c114ce3",
     "src/docs-page.tsx": "dca031dc63e0802f968d531eddb9f8e30de32257342f87154216a227b7064117",
-    "src/globals.css": "2df7601c39c1506e087f4ba1968f8b46f620ac96601a67bc5959fc47eef33864",
+    "src/globals.css": "5754d3bfe8896cceec9ebced510d224623448f6ab6c308f1e837b706f0e40244",
     "src/install-contract.ts": "4322e9b3173fae595007392e4cc95c18be3a826d90678fe112aac44c2c03547d",
     "src/install-page.tsx": "6260d0b83c8260bdebecec03e95a88040c7c42fef35ca5e8ee3fc569a29131b5",
     "src/main.tsx": "e81a2cde760258477ac25c943e219091b32959b7831d94edbc5d122c1c51db49",
@@ -553,7 +581,9 @@
     "src/release-trust.ts": "e9bd07ed9c27d2191923060c6ee9f9ce11aa3d1e0eb9f71736ab09b0db9af89c",
     "src/theme-toggle.tsx": "e94ece26297334e37dbfd09e32e9dc13cf4f20f332a3b3a46a17c3be7ca60d6e",
     "tests/__init__.py": "69e3f111cc073350abe14451f0687bcb909ad32e5600dd2abaa31ed6ea8fd84f",
+    "tests/fixtures/anthropic_2_12_0_wheel_path_1478.json": "4bd22e49e9ec8d3609f4c7142814910e5611f6ace2d5cb5eec7419fff490aaa4",
     "tests/fixtures/minimal.xml": "6ff9aa87b7d1eb24c857e710fce2057514754438943056a5def53573b36ffd38",
+    "tests/fixtures/windows_partial_runtime_recovery_1478.ps1": "293dc8ca6ec14ac3e510c2b8e8a33973bd8205430a3433e049644c8c9e344dd8",
     "tests/installer_sim/__init__.py": "ff7c0decbcf617b950f90ffcb7aa812dc0156b7fb7b1a10752b95dae3bc7db3b",
     "tests/installer_sim/fake_fms.py": "5c0cb6a47b7780ddf7b3b4ca65ea9860c13c0da480e244d003e7e78b60a0a9e3",
     "tests/installer_sim/harness.py": "8cf90fd251befb0fc1e1ae8e4ad075e02beaafb953d2838cd5f563d4996ac64c",
@@ -561,17 +591,18 @@
     "tests/ps/cfm-proxy-exec.tests.ps1": "0c1932d242c9a6498befa56b3c84fd5992cf3df057761cf38c226d0a63e392d0",
     "tests/rendered-html.test.mjs": "75be58971e4b3f447b832ee9f38a8fc6f6baf0586390d534a130b152f635c6bc",
     "tests/test_a001_authority_retirement.py": "7076cf514c2d7eddebe351a188a0be765e81aa43d5a0f2594241e5513378e253",
-    "tests/test_a001_lcstate_refresh.py": "b80bf5d54774956a6e0b23e8af37464fe76ad8a01b41e7316dadc1dfba04eb32",
+    "tests/test_a001_lcstate_refresh.py": "505aca3c11b08ac19d9ef407ab254be2cd986fc44e2e71f7b31389a98267fb08",
     "tests/test_a001_recovery_orchestration.py": "c01a02b0c64e20fc7167cbe091fcd4271c5569b1862c58ef922285ceb3fbc2e0",
     "tests/test_apache_append_boundary.py": "593aec784cea6a8d0e422bd69ecca6915cdcf0ee8d1e2cfce29bf6a44043b32e",
     "tests/test_apply_update.py": "c38d03cd383b14fb2a3b9035c88880e7c86a75c64db150af71dbe9d3661ce3a4",
     "tests/test_asset_payload_authority.py": "107d389948b3b0362e2f498ad2b8b604104a7e57975ca9019fd25ebe075af543",
     "tests/test_buildstamp.py": "6aaf7d893ce149386269db5e77bc4f9a5073779ec9fd7eb6f6ad121b492023b7",
     "tests/test_bundled_python_health_1407.py": "afa5620ae70477d025794c6a839ec31dee23bd6cb601d9caaa1b769f48b438bc",
-    "tests/test_bundled_runtime_1405.py": "90f04940656e8d39b9e0e1e1ceb2aacd3a5e5f010e8a00da236f455e383030fd",
+    "tests/test_bundled_runtime_1405.py": "23a2be21cdc9a22487a9d76fed4d5af3e99b95dc20925d2580e62752917ef5c3",
     "tests/test_composition.py": "46f62d3c09af3d16f720ba51da1fd345a2a236dfe3827bc1a17602f8cd7944ab",
     "tests/test_deterministic_packaging.py": "d77de6c3d42302b4e186d17f0cafda4a8edb98313514dd710cd23a45ba2b2945",
-    "tests/test_fresh_install_identity_observation.py": "4512b4355c41643c431e0654618e92f68c8d2107326d18350ce3b5a92722ac34",
+    "tests/test_exact_pip_1478.py": "7c8f1c0559d3228afb1809633a67f4cb16a02dd23b3d8be73a7bff7d0633de6f",
+    "tests/test_fresh_install_identity_observation.py": "a8917b394c9f1e7cbca0a51299d3f2973e028c499895051594c60264382cb84f",
     "tests/test_git_credentials.py": "2a8392920ff60334adc72e05ee4b5e0d858869c0b5c47e0b484d7f8a39713e46",
     "tests/test_installer_asks_only_when_needed.py": "3749d5fb2d2530c49bfd7cc84cdfe21893acd8226a6db89f96d08f781ffe4aea",
     "tests/test_installer_bootstrap.py": "666baa480db05ce72f1962048f746aedfcfd5135d4223e4f485166bf1c98c7f7",
@@ -582,21 +613,22 @@
     "tests/test_installer_fake_fms.py": "7be0e4180ba5460dea43201dd3e31ca168324d8a60d5851559d5de0c75a8b4c2",
     "tests/test_installer_first_admin.py": "932a107d88b14235dbd36e5043c344d79cf4a3b0b0e39294b44716dc964398b6",
     "tests/test_installer_fms_admin_user.py": "eeccee08bce2cfce1c6f79452417e66fb7de7e395cf915d5d13e53c70baf4807",
+    "tests/test_installer_fms_web_front_preflight.py": "3e5e4c5e82aea5fc946c9b28a3e93a0cafe66c42f0b33838ba550f6ca406edbc",
     "tests/test_installer_fmsadmin_group.py": "7965b061e8607103c38e24ae5e46f7f74fc6d4229cc18a7b8a1081e92db89066",
-    "tests/test_installer_hardening.py": "c0a90e8ae55cea90d51bc01acc4c6044e1a1e566996a75ab109efeff980229f3",
+    "tests/test_installer_hardening.py": "21ab2d1b8a3ed2dfa137c59df616c29f43f0999d0ee5cbe30a89c775e7e5adc8",
     "tests/test_installer_layout_and_identity.py": "d27dc3394bc984dd5952b4152122b07975de46918ec0400259b1d82034b33a7e",
     "tests/test_installer_lifecycle_pythonpath.py": "35c2e1d189e1eb690a4f2a015fadc577c90a8f5dd96fa0ba6127797e4d80ef9e",
     "tests/test_installer_logging.py": "e26459a1496cc42f0c455b7e3b2505f3ffaa16acf76fff8555848b8aa2cf00a1",
     "tests/test_installer_loopback_tls_quiet.py": "b431c79d5dfbbff35ad0b348f965437a7b056612766af37a0abb777c4269a884",
-    "tests/test_installer_odata_preflight.py": "9fae9fbc696686beb692d45efeb46e77eeddf5eaf600e038a4459aea92c3119f",
+    "tests/test_installer_odata_preflight.py": "320234ecc755e8d2caf0c8d7b775887bc52d4919058fa8c528a3d01640492170",
     "tests/test_installer_package_forward_only.py": "1c3dafa59d6c1cef28ff0657e6153e2082eb691fe60e7a36f3ab5b2bf2e07812",
-    "tests/test_installer_parity.py": "9b320dbd85507c4ba90bcb8c3978a2b96b5ba3df9e6277b796002efd6328f139",
+    "tests/test_installer_parity.py": "d705a06772b10ad4844325eb04401819c049a51a987269b92c3462783bee3ee2",
     "tests/test_installer_path_robustness.py": "8e4f621c433924909dac3a534576e4e3059dba0baa134dfcfa80beb7347c87a2",
     "tests/test_installer_places_proxy_executor.py": "36f7469baaa9cb9e1dcb63ca019b915e921d3550355beb3f8192d22992a9f63b",
     "tests/test_installer_provider_order.py": "bc5189c39536982ec2319a35124615df8efeddd70ff8f4bd54ee7ae1f2d0eda4",
-    "tests/test_installer_provider_walks.py": "6f39e92b2b980134f284187c0f1c0a97083c09ae2c5acc1faa475d6014f40205",
-    "tests/test_installer_ps_logging.py": "e7e03100187bbd3f82f7f887dbcedccdea9ac945c082f3d419f45623a9df2693",
-    "tests/test_installer_release_gate.py": "b485c73e91a02ca2e333a371a5708910be8cb8f46ab9cd59683ed778b0bd6cf2",
+    "tests/test_installer_provider_walks.py": "f2294d3ba0463b2a63ebfd28186108c1bb4dc0c04d58a4d5deb17cbf05411bf5",
+    "tests/test_installer_ps_logging.py": "8b1a4102927249493bce177c2d23a93d29a931fcceefb96c8e7c824505481405",
+    "tests/test_installer_release_gate.py": "557a040084697ca0aafd98afce673a60793cd67347bcb4e0dd7174678a802f2c",
     "tests/test_installer_services_proxy.py": "da56a2d8c6b642babeeb743982cafd011be01435cad73ab0b16e722f75df0a64",
     "tests/test_installer_sim.py": "5f619c9bc2a1243864e66145fad347d849ba4f487310f9ff8346d76263a8d1d3",
     "tests/test_installer_source_update_credentials.py": "a7447794cfc3c61644582dbc6ada52d88ac2d5d556ae4750ecc3283b2a5ecfce",
@@ -622,7 +654,7 @@
     "tests/test_proxy_walk.py": "514056120f96a11e9156cd14a68755755ba75e5a6c5558a754797b1392c33607",
     "tests/test_scheduler_retirement_adapter.py": "d2d477fe3d5292e4346ddf4f717027613baf7630c06aa5932d85dcb62ff77285",
     "tests/test_script_conformance.py": "cd2b8a87bdb64cbda9a353e1a3aac285a312a8f337ff47c96a35b3c7a75232a7",
-    "tests/test_series2_package_boundary.py": "8ff5a47b1e3039becef57e15df2ed043d935485a8e5088fb66cb1bb67c79e731",
+    "tests/test_series2_package_boundary.py": "487ae1c8ee7c6e49a70b70fba169d49b68314134573eb36ce3177af6fbcd188d",
     "tests/test_storage_observe_layout_regression.py": "7459e49d9ad43f81df3fc7e2a6cefbb95c3e815877c2ba744f06b4f728e34b55",
     "tests/test_uninstall_close_verdict.py": "c809be2e93fa4587b054f2ca20ef4f4da823a26344a11397d381fb68674da467",
     "tests/test_uninstall_credential_stdin.py": "21e55f085203979e7e50fa388a2355af6916f0f0637567ebef308a8b1d79f6a4",
@@ -641,12 +673,16 @@
     "tests/test_windows_install_attempt.py": "e18d5cd674722768773ff845f95f75726b5841ce9a347751770d34512ba202eb",
     "tests/test_windows_installer_semantics.py": "c31e4f0a0368d3d2aa62a7260dcdc63e66feadc273cedf8adcc8014cfe8337fc",
     "tests/test_windows_installer_source_clone.py": "d726eab21b517ced2ab9f6fae6d13bc681e594d19899e5d3b9c80efaef72293f",
-    "tests/test_windows_lifecycle_recovery.py": "206115222571e4faa9f508b10dc39d5d479e51c712be5ac14c55d539234f6e5d",
+    "tests/test_windows_lifecycle_recovery.py": "bdb5a0a73a4f9690a929227d666c4dda8bc31f16cf2e6a9d96eabefa4b49d0e2",
+    "tests/test_windows_managed_mingit_1478.py": "d01a287b1db0309bd6b4f7bd090176ad8163bc0126dd678bc9348d1ddcfcbfd7",
     "tests/test_windows_outcome_publication_branch.py": "30905d335e07710783e515d573eaf8208437c7b1cd161a4c2d0f3aebe575aed6",
+    "tests/test_windows_partial_runtime_recovery_1478.py": "27adc658d8cd4b83d5607eefb923bfff50dc716d7ac120b557f404a30ffdc043",
+    "tests/test_windows_pbs_runtime_1478.py": "c4978726a5eb429b0c90cdca34c14ed37d02461070fbfac72348113d403ae580",
+    "tests/test_windows_recovery_path_budget_1478.py": "5d31aec95949cebf8ed03ba155df49e1cea28f09eddfa36fb90efdfca6a0dddc",
     "tests/test_windows_signing_inventory.py": "d3fff3da91921478c4fd8aee96f9da92026d2da8be3c4be8f12d724169bcf4db",
     "tests/test_windows_system_task_trust.py": "2edcd120d7031c0e9d22db468c5a9309a71c35924c0a75a197aa218285105b28",
     "tests/test_windows_updater_paths.py": "f150a2ebbe39fdef7937e68d7943d791021b0a868deada8ed88e4c73ee36afd3",
-    "tests/test_windows_verified_inputs_1406.py": "f98cba91c9fa72191ffbe04c88e2f98c2928e1b0a53cf3a9c0c6a63135a46c60",
+    "tests/test_windows_verified_inputs_1406.py": "0860a52b4338aaba325bdfd2ce883140e9b7b2e65cd0bd5b157cadde7ce8e9a1",
     "tests/updater_installation.py": "8cd31484bbbb12aa3e4455ca31ae5bd8ad5597e3feb5470f505de50439bc9cc7",
     "tsconfig.json": "6f0117be506500be13abc84e9f8279ee1c09775711221477c993a814e3173a17",
     "vite.config.ts": "b8e39d6ac6a6affff11f2414d96b24bf8c22e8be17131db4863c74743e34eed7"
@@ -1012,6 +1048,10 @@
       "class": "exact-copy",
       "owner": "application:corpusfm/app/web/docs/update-not-appearing-or-applying.md"
     },
+    "corpusfm/app/web/docs/work.md": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/app/web/docs/work.md"
+    },
     "corpusfm/app/web/docs_render.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/app/web/docs_render.py"
@@ -1019,6 +1059,14 @@
     "corpusfm/app/web/external_auth.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/app/web/external_auth.py"
+    },
+    "corpusfm/app/web/index_prewarm.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/app/web/index_prewarm.py"
+    },
+    "corpusfm/app/web/inflight.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/app/web/inflight.py"
     },
     "corpusfm/app/web/landing.py": {
       "class": "exact-copy",
@@ -1168,6 +1216,10 @@
       "class": "exact-copy",
       "owner": "application:corpusfm/app/web/routes/api/users.py"
     },
+    "corpusfm/app/web/routes/api/work.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/app/web/routes/api/work.py"
+    },
     "corpusfm/app/web/routes/oauth.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/app/web/routes/oauth.py"
@@ -1219,6 +1271,14 @@
     "corpusfm/app/web/static/style.css": {
       "class": "exact-copy",
       "owner": "application:corpusfm/app/web/static/style.css"
+    },
+    "corpusfm/app/web/static/vendor/lucide/LICENSE": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/app/web/static/vendor/lucide/LICENSE"
+    },
+    "corpusfm/app/web/static/vendor/lucide/THIRD_PARTY_NOTICES.md": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/app/web/static/vendor/lucide/THIRD_PARTY_NOTICES.md"
     },
     "corpusfm/app/web/static/vendor/lucide/activity.svg": {
       "class": "exact-copy",
@@ -1416,6 +1476,10 @@
       "class": "exact-copy",
       "owner": "application:corpusfm/app/web/templates/tags.html"
     },
+    "corpusfm/app/web/templates/work.html": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/app/web/templates/work.html"
+    },
     "corpusfm/app/web/update_prompt.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/app/web/update_prompt.py"
@@ -1484,6 +1548,10 @@
       "class": "exact-copy",
       "owner": "application:corpusfm/core/ai_usage.py"
     },
+    "corpusfm/core/assets.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/core/assets.py"
+    },
     "corpusfm/core/clip_catalog.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/core/clip_catalog.py"
@@ -1515,6 +1583,10 @@
     "corpusfm/core/comparator.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/core/comparator.py"
+    },
+    "corpusfm/core/compare_body.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/core/compare_body.py"
     },
     "corpusfm/core/crossfile/__init__.py": {
       "class": "exact-copy",
@@ -1551,6 +1623,10 @@
     "corpusfm/core/field_emit.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/core/field_emit.py"
+    },
+    "corpusfm/core/file_settings.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/core/file_settings.py"
     },
     "corpusfm/core/filenames.py": {
       "class": "exact-copy",
@@ -1668,6 +1744,18 @@
       "class": "exact-copy",
       "owner": "application:corpusfm/core/schemas/v2.3.0.0/structure_catalog.yaml"
     },
+    "corpusfm/core/schemas/v2.3.0.1/mappings.yaml": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/core/schemas/v2.3.0.1/mappings.yaml"
+    },
+    "corpusfm/core/schemas/v2.3.0.1/rendering.yaml": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/core/schemas/v2.3.0.1/rendering.yaml"
+    },
+    "corpusfm/core/schemas/v2.3.0.1/structure_catalog.yaml": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/core/schemas/v2.3.0.1/structure_catalog.yaml"
+    },
     "corpusfm/core/secure_fs.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/core/secure_fs.py"
@@ -1719,6 +1807,10 @@
     "corpusfm/extensions/export/__init__.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/extensions/export/__init__.py"
+    },
+    "corpusfm/extensions/export/asset_usage.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/extensions/export/asset_usage.py"
     },
     "corpusfm/extensions/export/assets/corpusfm-wordmark-darkmode.svg": {
       "class": "exact-copy",
@@ -1816,13 +1908,29 @@
       "class": "exact-copy",
       "owner": "application:corpusfm/extensions/export/templates/explorer_highlight.js"
     },
+    "corpusfm/extensions/export/templates/explorer_layout.js": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/extensions/export/templates/explorer_layout.js"
+    },
+    "corpusfm/extensions/export/theme_usage.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/extensions/export/theme_usage.py"
+    },
+    "corpusfm/extensions/export/vendor/LICENSE-fuse.js.txt": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/extensions/export/vendor/LICENSE-fuse.js.txt"
+    },
+    "corpusfm/extensions/export/vendor/THIRD_PARTY_NOTICES.md": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/extensions/export/vendor/THIRD_PARTY_NOTICES.md"
+    },
     "corpusfm/extensions/export/vendor/alpine.min.js": {
       "class": "exact-copy",
       "owner": "application:corpusfm/extensions/export/vendor/alpine.min.js"
     },
-    "corpusfm/extensions/export/vendor/fuse.min.js": {
+    "corpusfm/extensions/export/vendor/fuse.min.cjs": {
       "class": "exact-copy",
-      "owner": "application:corpusfm/extensions/export/vendor/fuse.min.js"
+      "owner": "application:corpusfm/extensions/export/vendor/fuse.min.cjs"
     },
     "corpusfm/formula/__init__.py": {
       "class": "exact-copy",
@@ -2172,6 +2280,10 @@
       "class": "exact-copy",
       "owner": "application:corpusfm/mcp/server.py"
     },
+    "corpusfm/mcp/work_tools.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/mcp/work_tools.py"
+    },
     "corpusfm/runtime/__init__.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/runtime/__init__.py"
@@ -2219,6 +2331,10 @@
     "corpusfm/server/ai/exemplars.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/server/ai/exemplars.py"
+    },
+    "corpusfm/server/ai/index_telemetry.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/server/ai/index_telemetry.py"
     },
     "corpusfm/server/ai/patch_ai.py": {
       "class": "exact-copy",
@@ -2388,6 +2504,14 @@
       "class": "exact-copy",
       "owner": "application:corpusfm/server/history.py"
     },
+    "corpusfm/server/index_cleanup.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/server/index_cleanup.py"
+    },
+    "corpusfm/server/index_upgrade.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/server/index_upgrade.py"
+    },
     "corpusfm/server/jobs/__init__.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/server/jobs/__init__.py"
@@ -2435,6 +2559,10 @@
     "corpusfm/server/latest.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/server/latest.py"
+    },
+    "corpusfm/server/literal_search.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/server/literal_search.py"
     },
     "corpusfm/server/log_access.py": {
       "class": "exact-copy",
@@ -2543,6 +2671,26 @@
     "corpusfm/server/win_db_ops.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/server/win_db_ops.py"
+    },
+    "corpusfm/server/work/__init__.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/server/work/__init__.py"
+    },
+    "corpusfm/server/work/compare.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/server/work/compare.py"
+    },
+    "corpusfm/server/work/continuation.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/server/work/continuation.py"
+    },
+    "corpusfm/server/work/service.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/server/work/service.py"
+    },
+    "corpusfm/server/work/store.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/server/work/store.py"
     },
     "corpusfm/storage/__init__.py": {
       "class": "exact-copy",
@@ -2868,9 +3016,17 @@
       "class": "exact-copy",
       "owner": "installer:tests/__init__.py"
     },
+    "tests/fixtures/anthropic_2_12_0_wheel_path_1478.json": {
+      "class": "exact-copy",
+      "owner": "installer:tests/fixtures/anthropic_2_12_0_wheel_path_1478.json"
+    },
     "tests/fixtures/minimal.xml": {
       "class": "exact-copy",
       "owner": "application:tests/fixtures/minimal.xml"
+    },
+    "tests/fixtures/windows_partial_runtime_recovery_1478.ps1": {
+      "class": "exact-copy",
+      "owner": "installer:tests/fixtures/windows_partial_runtime_recovery_1478.ps1"
     },
     "tests/installer_sim/__init__.py": {
       "class": "exact-copy",
@@ -2929,8 +3085,8 @@
       "owner": "installer:tests/test_bundled_python_health_1407.py"
     },
     "tests/test_bundled_runtime_1405.py": {
-      "class": "exact-copy",
-      "owner": "installer:tests/test_bundled_runtime_1405.py"
+      "class": "generated",
+      "owner": "public-profile:public:installer-patch"
     },
     "tests/test_composition.py": {
       "class": "exact-copy",
@@ -2939,6 +3095,10 @@
     "tests/test_deterministic_packaging.py": {
       "class": "exact-copy",
       "owner": "installer:tests/test_deterministic_packaging.py"
+    },
+    "tests/test_exact_pip_1478.py": {
+      "class": "generated",
+      "owner": "public-profile:public:installer-patch"
     },
     "tests/test_fresh_install_identity_observation.py": {
       "class": "exact-copy",
@@ -2983,6 +3143,10 @@
     "tests/test_installer_fms_admin_user.py": {
       "class": "exact-copy",
       "owner": "installer:tests/test_installer_fms_admin_user.py"
+    },
+    "tests/test_installer_fms_web_front_preflight.py": {
+      "class": "generated",
+      "owner": "public-profile:public:installer-patch"
     },
     "tests/test_installer_fmsadmin_group.py": {
       "class": "exact-copy",
@@ -3224,9 +3388,25 @@
       "class": "exact-copy",
       "owner": "installer:tests/test_windows_lifecycle_recovery.py"
     },
+    "tests/test_windows_managed_mingit_1478.py": {
+      "class": "exact-copy",
+      "owner": "installer:tests/test_windows_managed_mingit_1478.py"
+    },
     "tests/test_windows_outcome_publication_branch.py": {
       "class": "exact-copy",
       "owner": "installer:tests/test_windows_outcome_publication_branch.py"
+    },
+    "tests/test_windows_partial_runtime_recovery_1478.py": {
+      "class": "exact-copy",
+      "owner": "installer:tests/test_windows_partial_runtime_recovery_1478.py"
+    },
+    "tests/test_windows_pbs_runtime_1478.py": {
+      "class": "exact-copy",
+      "owner": "installer:tests/test_windows_pbs_runtime_1478.py"
+    },
+    "tests/test_windows_recovery_path_budget_1478.py": {
+      "class": "exact-copy",
+      "owner": "installer:tests/test_windows_recovery_path_budget_1478.py"
     },
     "tests/test_windows_signing_inventory.py": {
       "class": "generated",
@@ -3260,8 +3440,8 @@
   "projection": {
     "asset_authority": "application:assets (regular tracked blobs of the application commit)",
     "contract_version": 3,
-    "installer_patch_authored_against": "2ddc23290c7740cfc774345caf9d861af16c8457",
-    "installer_patch_sha256": "fe36f747c9134ad239869e88a4e3dcbad6bf78a8785a4468c2691ebe53f1d16b",
+    "installer_patch_authored_against": "c604090e634bf5b0d0d5a840bf7f1f8fefd90b99",
+    "installer_patch_sha256": "8ff283dae3ade98fe0d07f673fa919cb37b7ac36b5a3c7b9a270836e34ad7257",
     "path_policy": {
       "explicit_exclusions": [
         "**/__pycache__/**",
@@ -3269,6 +3449,7 @@
         "corpusfm/app/web/docs/changelog.md",
         "installer/bridge-exercise/**",
         "symlinks",
+        "private platform tracks",
         "assets/db/CORPUSfm_DB.xml",
         "assets/addon/CORPUSfm_ADDON.xml",
         "assets/addon/CORPUSfm_ADDON.fmp12"
@@ -3290,13 +3471,13 @@
       "unselected_source_paths": "excluded"
     },
     "profile": "public",
-    "profile_sha256": "06202387046b1750fb47d336abdbaf39b707e54300c04a9a63a3ad91f4e58d59",
+    "profile_sha256": "692c26e5c1eddc600180cccea027962fa2308763740b4b1a8e5181958d7963fe",
     "profile_version": 1
   },
-  "release_build": 3208,
+  "release_build": 3504,
   "schema_version": 2,
   "source_commits": {
-    "application": "9bcb196b11ae07876be1551bac63df3d5a3499d4",
-    "installer": "8525cf6522d2251efa552c3680993cf69ae498a4"
+    "application": "56c2f4ef4467121b6c30f9b3491952a304e58ef5",
+    "installer": "5114fc22c5c2dd1b5f05ed357b0b964d9109e214"
   }
 }

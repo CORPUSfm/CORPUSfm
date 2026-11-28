@@ -20,3 +20,11 @@ under the License.
 
 FileMaker is a registered trademark of Claris International Inc. CORPUSfm is
 an independent tool and is not affiliated with or endorsed by Claris.
+
+---
+
+CORPUSfm's server installation obtains its vector index library, VecturaDB, as
+a separate package from PyPI; it is not bundled in this repository. VecturaDB
+is an independent fork of Chroma under the Apache License, Version 2.0, and
+carries its own NOTICE. VecturaDB is not affiliated with, endorsed by or
+sponsored by Chroma Inc.; CHROMA is a registered trademark of Chroma Inc.

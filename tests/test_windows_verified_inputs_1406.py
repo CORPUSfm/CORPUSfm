@@ -1,7 +1,7 @@
 """Packet 1406 — Windows executable inputs are exact, verified, and staged before anything changes.
 
 What must be true:
-  - get-pip.py, MinGit and WinSW (and the embeddable Python) each have ONE record of exact URL, size
+  - get-pip.py, MinGit and WinSW (and the Python runtime archive) each have ONE record of exact URL, size
     and SHA-256, and nothing is discovered through `releases/latest` or fetched from a mutable URL;
   - the installed runtime and the packaged recovery runtime share one get-pip record;
   - every byte stream is verified BEFORE extraction, execution or placement; an empty, wrong-digest
@@ -25,14 +25,15 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 PS1 = (ROOT / "installer/windows/install.ps1").read_text()
 SPEC = (ROOT / "installer/SPEC.md").read_text()
 
-# Independently downloaded and hashed 2026-10-10 (packet 1406).
+# Independently downloaded and hashed: WinSW 2026-10-10 (packet 1406); get-pip c7135ee (pip 26.3)
+# and MinGit 2.56.1.windows.1 2026-11-23 (1478 runtime maintenance).
 IDENTITIES = {
     "GetPipRecord": (
-        "https://raw.githubusercontent.com/pypa/get-pip/af54dfe793b24685f8dc4ebba0630d9f2d77653c/public/get-pip.py",
-        2230488, "fb24e693bab954209a063d90953621412ccad4a500905a726286e038f508ddf6"),
+        "https://raw.githubusercontent.com/pypa/get-pip/c7135ee10cd1b1fcb8fbf63d5d0004885cba7aa4/public/get-pip.py",
+        2397294, "356e0d0de21cdc348c3394084d90939b85e4246c4d14c76aee6ca4f46646ea98"),
     "MinGitRecord": (
-        "https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.2/MinGit-2.56.0.2-64-bit.zip",
-        39806486, "da35e72aa21c005a5a0d298cfbae110bc1609a815730ea0dde84b01a1b3cd3be"),
+        "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/MinGit-2.56.1-64-bit.zip",
+        39849768, "4a92850b6e917da4fd010669b614b55dccf5b0ec333a534cc4be4700dfefdafd"),
     "WinSwRecord": (
         "https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW.NET461.exe",
         655872, "b5066b7bbdfba1293e5d15cda3caaea88fbeab35bd5b38c41c913d492aadfc4f"),
@@ -87,7 +88,8 @@ def test_normal_and_recovery_runtimes_share_one_get_pip_record():
     normal = _func(PS1, "Ensure-BundledPython")
     assert "Get-VerifiedInput $script:GetPipRecord" in recovery
     assert "Get-VerifiedInput $script:GetPipRecord" in normal
-    assert "Get-VerifiedInput $script:PythonEmbedRecord" in recovery
+    assert "Get-VerifiedInput $script:PythonRuntimeRecord" in recovery
+    assert "Get-VerifiedInput $script:PythonRuntimeRecord" in normal
     assert PS1.count("$script:GetPipRecord = @{") == 1
 
 
@@ -127,11 +129,12 @@ def test_inputs_are_staged_before_the_first_service_stop_or_mutation():
     assert call < PS1.index("# === PHASE 8 ") < PS1.index("Assert-CfmSystemTaskTrust -EntryPoint")
     assert call < PS1.index("Stop-Service $svc -Force")
     stage = _func(PS1, "Stage-VerifiedInputs")
-    for rec in ("PythonEmbedRecord", "GetPipRecord", "MinGitRecord", "WinSwRecord"):
+    for rec in ("PythonRuntimeRecord", "GetPipRecord", "MinGitRecord", "WinSwRecord"):
         assert f"$script:{rec}" in stage
-    assert "Test-Path $Git" in stage and "WinSW.exe" in stage
-    # inputs the installed tree already has are not re-fetched or replaced
-    assert "if (Test-Path $Git) { return }" in _func(PS1, "Install-MinGit")
+    assert "(Get-ManagedMinGitState).Action -ne 'keep'" in stage and "WinSW.exe" in stage
+    # an installed WinSW is not re-fetched or replaced; the MANAGED MinGit is version-aware (1478,
+    # tests/test_windows_managed_mingit_1478.py) and keeps an equal or newer copy
+    assert "if ($state.Action -eq 'keep')" in _func(PS1, "Install-MinGit")
     assert "if (Test-Path $Winsw) { return }" in _func(PS1, "Install-WinSw")
 
 
@@ -154,6 +157,10 @@ $Root = $env:H_ROOT
 $InputsDir = Join-Path $Root 'inputs'
 $InstallDir = Join-Path $Root 'install'
 $Git = Join-Path $InstallDir 'git\cmd\git.exe'
+$script:ManagedGit = $Git
+$GitHome = Join-Path $InstallDir 'git'
+$GitStaged = Join-Path $InstallDir 'git.staged'
+$GitPrevious = Join-Path $InstallDir 'git.previous'
 $Winsw = Join-Path $Root 'services/WinSW.exe'
 $log = Join-Path $Root 'calls.log'
 function Die($m) { throw "DIE: $m" }
@@ -166,12 +173,21 @@ function Get-File($url, $out) {
 function Expand-Archive([string]$Path, [string]$DestinationPath, [switch]$Force) {
   $h = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
   Add-Content $log "expand $Path $h"
+  # A runnable stand-in for the extracted git.exe, reporting the record's version.
+  $exe = Join-Path $DestinationPath 'cmd/git.exe'
+  New-Item -ItemType Directory -Force -Path (Split-Path $exe) | Out-Null
+  Set-Content -LiteralPath $exe -Value "#!/bin/sh`necho 'git version 2.56.1.windows.1'"
+  chmod +x $exe
 }
 $script:MinGitRecord = @{ File = 'MinGit.zip'; Name = 'test MinGit'; Url = 'https://test.invalid/MinGit.zip'
-  Size = [int]$env:H_SIZE; Sha256 = $env:H_SHA }
+  Size = [int]$env:H_SIZE; Sha256 = $env:H_SHA; Version = '2.56.1.windows.1' }
 $script:WinSwRecord = @{ File = 'WinSW.exe'; Name = 'test WinSW'; Url = 'https://test.invalid/WinSW.exe'
   Size = [int]$env:H_SIZE; Sha256 = $env:H_SHA }
 """
+
+
+def _managed_mingit(text: str = PS1) -> str:
+    return text[text.index("# >>> managed MinGit"):text.index("# <<< managed MinGit")]
 
 
 def _fn_with_call(name: str) -> str:
@@ -192,10 +208,11 @@ def _harness(tmp_path, *, serve: bytes, expected: bytes = GOOD, size: int | None
         if target == "mingit":
             g = root / "install/git/cmd"
             g.mkdir(parents=True)
-            (g / "git.exe").write_text("x")
+            (g / "git.exe").write_text("#!/bin/sh\necho 'git version 2.56.1.windows.1'\n")
+            (g / "git.exe").chmod(0o755)
         else:
             (root / "services/WinSW.exe").write_text("x")
-    prim = _primitive()
+    prim = _primitive() + _managed_mingit()
     fn = _func(PS1, "Install-MinGit" if target == "mingit" else "Install-WinSw")
     if mutate:
         prim, fn = mutate(prim, fn)
@@ -276,7 +293,7 @@ def test_a_tampered_staged_file_is_replaced_by_a_verified_download(tmp_path):
 
 @needs_pwsh
 @pytest.mark.parametrize("target", TARGETS)
-def test_an_already_installed_tool_is_not_refetched_or_replaced(tmp_path, target):
+def test_an_already_installed_current_tool_is_not_refetched_or_replaced(tmp_path, target):
     r = _harness(tmp_path, serve=GOOD, target=target, installed=True)
     assert r.returncode == 0, r.stderr
     assert _log(tmp_path) == []

@@ -18,7 +18,7 @@ export default function App({ pathname = window.location.pathname }: { pathname?
   // A client-rendered page has no target yet when the browser applies the URL fragment, so links
   // such as the release notes' #windows-trust would otherwise land at the top of the page.
   useEffect(() => {
-    let id = "";
+    let id: string;
     try {
       id = decodeURIComponent(window.location.hash.slice(1));
     } catch {

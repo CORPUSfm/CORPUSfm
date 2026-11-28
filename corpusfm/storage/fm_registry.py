@@ -50,7 +50,7 @@ QUERY_TABLE = "QUERY"
 
 # Logical entity → generic table occurrence.
 # Packet 085 seven-table model: SETTING (infra) + STORAGE · JOB · QUEUE · TAG · STORAGELINK ·
-# HISTORY. TABLE7–TABLE39 are FREE in the final shape.
+# HISTORY. Later packets claimed TABLE6–TABLE12; TABLE13–TABLE39 are FREE.
 TABLE: dict[str, str] = {
     "STORAGE":     "TABLE0",   # the catalog — LANDED records only (QUEUE is the workspace)
     "JOB":         "TABLE1",   # automation definitions ("a Job is current")
@@ -64,8 +64,9 @@ TABLE: dict[str, str] = {
     "ALERT":       "TABLE9",   # monitor alert history + suppressions (packet 1019 — portable, travels with the DB)
     "MCPTOKEN":    "TABLE10",  # many named per-user MCP tokens (packet 1029 — portable; secret hash in a container)
     "OAUTH":       "TABLE11",  # browser-login OAuth state (packet 1179 — free-spare claim; Type-discriminated; secret hashes in a container)
+    "WORK":        "TABLE12",  # checkouts, check-in waypoints, recorded Diffs, explanations (packet 1423 — free-spare claim; Type-discriminated)
     # ── No transitional tables remain: JOBS/ENRICHQUEUE/TAGS/TAGASSIGN retired U2; FILETRACK U3b;
-    # ACTIONHISTORY/ACTIONHISTORYLINK/RUNS retired U3c (folded into HISTORY). TABLE12–39 are FREE.
+    # ACTIONHISTORY/ACTIONHISTORYLINK/RUNS retired U3c (folded into HISTORY). TABLE13–39 are FREE.
 }
 
 # Per logical entity: JSONOfRecord key → (slot field, kind). A field gets a slot ONLY if the
@@ -127,7 +128,8 @@ SLOTS: dict[str, dict[str, tuple[str, str]]] = {
         # per-record boolean. Nothing queries the slot, so nothing re-derives it.
         "HasSummaries":      ("NumberField1", "bool"),  # eq 1 enrichment facet (blob cohabits the record)
         # JSONOfRecord-only (no slot — never queried): analyzer_failed · gap_* · provenance ·
-        # icon_b64 · FMVersion/schema_version · has_name_map/has_source.
+        # icon_b64 · FMVersion/schema_version · has_name_map/has_source ·
+        # schema_compatibility/projection_limits (packet 1476).
     },
     "JOB": {
         "Name":     ("TextField0", "text"),             # eq job lookup by name (case-stable in jor)
@@ -232,6 +234,22 @@ SLOTS: dict[str, dict[str, tuple[str, str]]] = {
         "ClientId":  ("TextField3", "text"),    # eq consent lookup (subject+client) + client-scoped cleanup
         "ExpiresAt": ("NumberField0", "number"),  # orderby oldest-first for the bounded expiry sweep (review §6)
     },
+    # WORK (packet 1423) — artifact-based checkouts. ONE Type-discriminated table:
+    # checkout · checkin (a pending check-in that becomes its waypoint on completion) · diff (one
+    # recorded two-artifact comparison per track) · explanation. Artifacts are REFERENCED, never
+    # copied: a recorded Diff's saved comparison rides its containers. Owner is the stable account id
+    # on every row, so "my work" and the account-deletion cascade are one indexed read. Status is
+    # authoritative only on checkout/checkin rows; child rows inherit their checkout's.
+    "WORK": {
+        "Type":       ("TextField0", "text"),      # eq discriminator
+        "Owner":      ("TextField1", "text"),      # eq owner filter + deletion cascade
+        "CheckoutId": ("TextField2", "text"),      # eq a checkout's rows
+        "WaypointId": ("TextField3", "text"),      # eq a waypoint's diffs/explanations
+        "Status":     ("TextField4", "text"),      # eq open/complete · pending/comparing/failed/complete
+        "OrderKey":   ("TextField5", "text"),      # orderby (UTC ISO)
+        "SearchText": ("TextField6", "text"),      # contains() approved work search
+        "Sequence":   ("NumberField0", "number"),  # waypoint order within a checkout
+    },
 }
 
 # Logical container-field name → generic ContainerFieldN, per logical entity.
@@ -271,6 +289,10 @@ CONTAINERS: dict[str, dict[str, str]] = {
     },
     "OAUTH": {
         "SecretData": "ContainerField0",      # Corpus-Key-encrypted {secret_hash} for code/token credentials (packet 1179)
+    },
+    "WORK": {
+        "ComparisonData": "ContainerField0",  # gzip(json) saved comparison: prepared views + Diff HTML (packet 1423)
+        "ObjectIndex":    "ContainerField1",  # gzip(json) the recorded Diff's selectable whole objects
     },
 }
 

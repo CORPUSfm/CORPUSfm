@@ -22,6 +22,17 @@ from typing import TYPE_CHECKING
 
 import corpusfm
 from corpusfm.app.sections import SECTION_ORDER
+from corpusfm.core import file_settings as _file_settings
+from corpusfm.core.compare_body import compare_body as _compare_body, context_for as _compare_context_for
+
+#: Catalogs whose Explorer text is read from the retained source with the current renderer.
+_SOURCE_READ_SECTIONS = frozenset({"CustomMenuCatalog", "ThemeCatalog"})
+from corpusfm.core.assets import EDGE_TYPE as ASSET_EDGE
+from corpusfm.core.assets import SECTION as _ASSET_SECTION
+from corpusfm.core.assets import asset_identity_from_xml, asset_metadata
+from corpusfm.core.assets import summary_lines as asset_summary_lines
+from corpusfm.extensions.export import asset_usage as _asset_usage
+from corpusfm.extensions.export import theme_usage as _theme_usage
 from corpusfm.core.filenames import ensure_fmp12
 from corpusfm.core.occurrence_titles import artifact_occurrence_titles
 from corpusfm.core.graph_notes import css_color as _note_css_color, read_note  # noqa: F401
@@ -66,6 +77,7 @@ def _render_script_steps(
     schema_version: str,
     *,
     include_display_parts: bool = False,
+    _catalogs=None,
 ) -> tuple[list[dict], str]:
     """Return (steps_list, body_string) for a script.
 
@@ -77,7 +89,8 @@ def _render_script_steps(
     try:
         from corpusfm.core.rendering.step_renderer import render_script
         from corpusfm.core.rendering.catalog import load_catalog
-        catalog, _ = load_catalog(schema_version)
+        catalog, _ = (_catalogs.load(schema_version) if _catalogs is not None
+                      else load_catalog(schema_version))
         elem = ET.fromstring(step_xml)
         rendered = render_script(elem, catalog, show_hidden=False)
         steps = [
@@ -117,6 +130,20 @@ def _script_search_sources(steps: list[dict], lines: list[str]) -> dict:
         else:
             other.append(line.strip())
     return {"comments": "\n".join(comments), "steps": "\n".join(other)}
+
+
+def _long_search_refs(steps: list[dict]) -> list[list[str]]:
+    """[marker, pool ref] for each pooled long value in a script (packet 1478-05).
+
+    The bounded search sources hold the marker, so the page never carries a second copy of the value;
+    the page swaps each marker for its pooled value in memory when it builds the search index, so
+    every token of a long parameter is searchable."""
+    refs: dict[str, str] = {}
+    for step in steps:
+        for part in step.get("display_parts") or []:
+            if part.get("kind") == "long":
+                refs.setdefault(part["marker"], part["ref"])
+    return [[m, r] for m, r in refs.items()]
 
 
 def _without_leading_name(rendered: str, name: str) -> str:
@@ -217,9 +244,9 @@ def _pretty_xml(xml_str: str) -> str:
     try:
         elem = ET.fromstring(xml_str)
         ET.indent(elem, space="  ")
-        pretty = ET.tostring(elem, encoding="unicode")
-        # Only real newlines: str.splitlines would turn a captured U+2028 into a line break.
-        return "\n".join(l for l in pretty.split("\n") if l.strip())
+        # ET.indent adds no blank lines of its own, so any blank or whitespace-only line here is the
+        # source's own text (a blank line in a layout text, a calculation) and is kept as it is.
+        return ET.tostring(elem, encoding="unicode")
     except Exception:
         return xml_str
 
@@ -404,165 +431,6 @@ def _apply_combined_cross_file_overlay(files: list[dict], artifacts: list) -> No
 
 
 import re as _re
-
-_RGBA_RE = _re.compile(
-    r'rgba\(\s*([\d.]+)(%?)\s*,\s*([\d.]+)(%?)\s*,\s*([\d.]+)(%?)\s*,\s*([\d.]+)\s*\)'
-)
-
-
-def _rgba_to_hex(m: _re.Match) -> str | None:
-    def _ch(v, pct): return min(255, round(float(v) * 255 / 100 if pct else float(v)))
-    r, g, b = _ch(m.group(1), m.group(2)), _ch(m.group(3), m.group(4)), _ch(m.group(5), m.group(6))
-    if float(m.group(7)) < 0.05:
-        return None
-    return f"#{r:02x}{g:02x}{b:02x}"
-
-
-def _css_rule_bg(rule_body: str) -> str | None:
-    """Extract background-color hex from a CSS rule body string, or None."""
-    bg = _re.search(r'background-color\s*:\s*(rgba\([^)]+\))', rule_body)
-    if not bg:
-        return None
-    m = _RGBA_RE.search(bg.group(1))
-    return _rgba_to_hex(m) if m else None
-
-
-def _build_style_colors(css_text: str) -> dict[str, str]:
-    """Parse ThemeCatalog CSS; return {class_name → hex_bg_color} for :normal .self rules."""
-    out: dict[str, str] = {}
-    for rm in _re.finditer(
-        r'([A-Za-z][A-Za-z0-9_-]*):normal\s+\.self\s*\{([^}]+)\}', css_text
-    ):
-        bg = _css_rule_bg(rm.group(2))
-        if bg:
-            out.setdefault(rm.group(1), bg)
-    return out
-
-
-def _extract_wireframe(xml_str: str, style_colors: dict | None = None) -> dict | None:
-    """Extract structural wireframe data from a LayoutCatalog XML entry.
-
-    DDR layout XML structure (FMSaveAsXML):
-      <Layout width="N" ...>
-        <PartsList>
-          <Part type="Body" ...>
-            <Definition absolute="Y" size="H"/>
-            <ObjectList membercount="N">
-              <LayoutObject type="Field|Button|..." name="...">
-                <Bounds top="..." left="..." bottom="..." right="..."/>
-                <LocalCSS name="FM-UUID" displayName="style name">CDATA</LocalCSS>
-                <Portal><ObjectList><LayoutObject .../></ObjectList></Portal>  <!-- portal children -->
-              </LayoutObject>
-            </ObjectList>
-          </Part>
-        </PartsList>
-      </Layout>
-    """
-    if not xml_str:
-        return None
-    try:
-        root = ET.fromstring(xml_str)
-    except ET.ParseError:
-        return None
-
-    try:
-        width = int(root.get("width", "0") or "0")
-    except (ValueError, TypeError):
-        width = 0
-    if width <= 0:
-        return None
-
-    parts:   list = []
-    objects: list = []
-    height = 0
-
-    def _b(el):
-        b = el.find("Bounds")
-        if b is None:
-            return None
-        try:
-            return (int(float(b.get("top", "0"))), int(float(b.get("left", "0"))),
-                    int(float(b.get("bottom", "0"))), int(float(b.get("right", "0"))))
-        except (ValueError, TypeError):
-            return None
-
-    def _collect(obj_list_elem, part_type: str, dx: int = 0, dy: int = 0):
-        if obj_list_elem is None:
-            return
-        for obj in obj_list_elem.findall("LayoutObject"):
-            obj_type = obj.get("type", "Unknown")
-            obj_name = obj.get("name", "")
-            b = _b(obj)
-            if b is None:
-                continue
-            top, left, bottom, right = b[0] + dy, b[1] + dx, b[2] + dy, b[3] + dx
-            obj_entry: dict = {
-                "type": obj_type, "name": obj_name,
-                "top": top, "left": left, "bottom": bottom, "right": right,
-                "part": part_type,
-            }
-            local_css = obj.find("LocalCSS")
-            if local_css is not None:
-                style_class   = local_css.get("name", "")
-                style_display = local_css.get("displayName", "")
-                if style_display:
-                    obj_entry["style"] = style_display
-                fill = None
-                local_cdata = (local_css.text or "").strip()
-                if local_cdata:
-                    lm = _re.search(
-                        r'self(?:\.[A-Za-z][A-Za-z0-9_-]*)?:normal\s+\.self\s*\{([^}]+)\}',
-                        local_cdata
-                    )
-                    if lm:
-                        fill = _css_rule_bg(lm.group(1))
-                if fill is None and style_class and style_colors:
-                    fill = style_colors.get(style_class)
-                if fill:
-                    obj_entry["fill"] = fill
-            objects.append(obj_entry)
-            # Portal children: bounds are relative to portal top-left
-            if obj_type == "Portal":
-                _collect(obj.find(".//Portal/ObjectList"), part_type, dx=left, dy=top)
-            # Tab/slide panel children: absolute coords (no offset)
-            elif obj_type == "TabControl":
-                tab_list = obj.find(".//TabControl/TabPanelList")
-                if tab_list is not None:
-                    for panel in tab_list.findall("TabPanel"):
-                        _collect(panel.find("ObjectList"), part_type, dx=dx, dy=dy)
-            elif obj_type == "SlideControl":
-                panel_list = obj.find(".//SlideControl/PanelControlObjList")
-                if panel_list is not None:
-                    for panel in panel_list.findall("PanelControlObj"):
-                        _collect(panel.find("ObjectList"), part_type, dx=dx, dy=dy)
-            elif obj_type == "GroupObject":
-                _collect(obj.find("ObjectList"), part_type, dx=dx, dy=dy)
-
-    part_list = root.find("PartsList")
-    if part_list is None:
-        return None
-    for part in part_list.findall("Part"):
-        part_type = part.get("type", "Unknown")
-        defn = part.find("Definition")
-        if defn is None:
-            continue
-        try:
-            absolute = int(defn.get("absolute", "0") or "0")
-            size     = int(defn.get("size",     "0") or "0")
-        except (ValueError, TypeError):
-            continue
-        part_bottom = absolute + size
-        height = max(height, part_bottom)
-        parts.append({
-            "type": part_type,
-            "top": absolute, "left": 0, "bottom": part_bottom, "right": width,
-        })
-        _collect(part.find("ObjectList"), part_type)
-
-    if not parts:
-        return None
-    return {"width": width, "height": max(height, 1), "parts": parts, "objects": objects}
-
 
 # Matches FM addon UUID keys in two forms:
 #   com.fmi.<segments>.<32hexUUID>                       — script, layout, etc.
@@ -1024,13 +892,14 @@ def _field_inbound_xref(records: list) -> dict:
     return buckets
 
 
-def _uniq_refs(refs: list) -> list:
+def _uniq_refs(refs: list, by_site: bool = False) -> list:
     """Order-preserving dedup of xref panel entries by (id, name). The xref graph
-    emits one edge per reference site, so a field used in several steps repeats."""
+    emits one edge per reference site, so a field used in several steps repeats.
+    ``by_site`` keeps each distinct site (`via`) — for panels that list placements."""
     seen: set = set()
     out: list = []
     for r in refs:
-        k = (r.get("id"), r.get("name"))
+        k = (r.get("id"), r.get("name")) + ((r.get("via"),) if by_site else ())
         if k not in seen:
             seen.add(k)
             out.append(r)
@@ -1083,7 +952,20 @@ _XREF_DISPATCH: dict[tuple, tuple] = {
     ("ValueListCatalog", "FieldValidation", "to"):       ("validates_fields", "Validates fields"),
     ("ValueListCatalog", "RelationshipSort", "to"):      ("used_in_relationships", "Used in relationships"),
     ("ValueListCatalog", "ScriptSort", "to"):            ("used_in_scripts", "Used in scripts"),
+    # File Settings (packet 1478): the file's own startup/shutdown/window triggers, both directions.
+    ("FileSettings", "FileScript", "from"):              ("runs_scripts", "Runs scripts"),
+    ("ScriptCatalog", "FileScript", "to"):               ("file_triggers", "Run by file script triggers"),
+    # Asset Catalog (packet 1478): one entry per reference SITE — `via` names the layout object.
+    ("LayoutCatalog", "LayoutAsset", "from"):            ("uses_assets", "Uses assets"),
+    ("LibraryCatalog", "LayoutAsset", "to"):             ("used_by_layout_objects", "Used by layout objects"),
+    # Layout theme (packet 1478): derived at export from the layout's own reference, exact UUID/id only.
+    ("LayoutCatalog", "LayoutTheme", "from"):            ("uses_theme", "Uses theme"),
+    ("ThemeCatalog", "LayoutTheme", "to"):               ("used_by_layouts", "Used by layouts"),
 }
+
+#: Groups whose entries are reference SITES, not objects: two objects on one layout using one asset
+#: are two entries, so these dedup on (id, name, via) instead of (id, name).
+_SITE_GROUPS = frozenset({"uses_assets", "used_by_layout_objects"})
 
 # Combinations that reach a handled object but are intentionally NOT shown in its xref panel,
 # each with the reason (usually: surfaced on another, more natural surface). Keeping them here —
@@ -1099,7 +981,6 @@ _XREF_HIDDEN: dict[tuple, str] = {
     ("ScriptCatalog", "TriggerCascade", "to"):      "trigger cascade surfaced via workflows",
     ("ScriptCatalog", "LayoutScript", "to"):        "layout/button trigger surfaced via workflows",
     ("ScriptCatalog", "MenuScript", "to"):          "custom-menu trigger surfaced via workflows",
-    ("ScriptCatalog", "FileScript", "to"):          "file-level trigger surfaced via workflows",
     ("ScriptCatalog", "PrivilegeAccess", "to"):     "access surfaced on the security page",
     ("ScriptCatalog", "ScriptSort", "from"):        "value list used in a sort step surfaced on that value list",
     ("CustomFunctionsCatalog", "PrivilegeAccess", "to"):         "access surfaced on the security page",
@@ -1131,8 +1012,68 @@ def _build_object_xref_groups(owner_section: str, froms: list, tos: list) -> dic
                    else {"id": r.from_id, "name": r.from_name})
             if getattr(r, "via", ""):   # trigger event / "button" (LayoutScript), nav kind, … — kept for callers
                 ref["via"] = r.via
+            if getattr(r, "provenance", ""):  # derived asset usage: explicit reference ID vs image content
+                ref["provenance"] = r.provenance
             groups.setdefault(spec[0], []).append(ref)
-    return {k: _uniq_refs(v) for k, v in groups.items()}
+    out = {}
+    for k, v in groups.items():
+        if k in _SITE_GROUPS:
+            for r in v:
+                r["site"] = r.get("via", "")
+            out[k] = _uniq_refs(v, by_site=True)
+        else:
+            out[k] = _uniq_refs(v)
+    return out
+
+
+FILE_SETTINGS_AGGREGATE = f"{_file_settings.SECTION}/_settings"
+
+
+def _aggregate_file_settings(sections: dict) -> None:
+    """Present one file's settings as ONE Explorer item (packet 1478, presentation only).
+
+    The artifact keeps one item per setting (ids, Diff, search, xrefs); here the File Settings section of
+    THIS file's page becomes a single item holding every setting as a part — its rendered (redacted) body,
+    each stored fragment as its own source (Raw shows them whole), and the union of their reference
+    panels. ``aliases`` maps each original setting id to its part, so links and search hits to an
+    individual setting open the aggregate at that setting. The not-captured placeholder is left alone."""
+    sec = sections.get(_file_settings.SECTION)
+    if not sec:
+        return
+    data = sec["item_data"]
+    members = [i for i in sec["item_names"]
+               if i in data and not data[i].get("coverage_note") and not data[i].get("is_folder")
+               and not data[i].get("is_separator") and not data[i].get("is_marker")]
+    if not members:
+        return
+    parts, sources, xref, aliases = [], [], {}, {}
+    for idx, iid in enumerate(members):
+        d = data[iid]
+        srcs = d.get("xml_sources") or []
+        title = d.get("display_name") or iid
+        parts.append({"id": iid, "title": title, "summary": d.get("summary", ""), "body": d.get("body", ""),
+                      "src_first": len(sources), "src_count": len(srcs)})
+        for k, src in enumerate(srcs):
+            sources.append({"catalog": title if len(srcs) == 1 else f"{title} · {src.get('catalog') or k + 1}",
+                            "xml": src["xml"], "part": idx, "origin": src.get("catalog", "")})
+        for group, refs in (d.get("xref") or {}).items():
+            have = xref.setdefault(group, [])
+            for r in refs:
+                if r not in have:
+                    have.append(r)
+        aliases[iid] = idx
+    agg = {
+        "display_name": "File Settings",
+        "summary": "File Settings",
+        "fs_count": len(parts),
+        "body": "\n\n".join(f"── {p['title']} ──\n{p['body']}" for p in parts),
+        "is_folder": False, "is_separator": False, "is_marker": False, "dead_end": False,
+        "xref": xref, "xml_sources": sources, "xml": "", "fs_parts": parts,
+    }
+    sec["item_data"] = {FILE_SETTINGS_AGGREGATE: agg}
+    sec["item_names"] = [FILE_SETTINGS_AGGREGATE]
+    sec["folder_children"] = {}
+    sec["aliases"] = aliases
 
 
 def _inject_structural_shortcuts(sections: dict, artifact: "Artifact", name_map: dict) -> None:  # noqa: C901
@@ -1399,8 +1340,12 @@ def _relabel_relationship_xrefs(sections: dict) -> None:
                     entry["name"] = nm
 
 
-def _build_sections_from_artifact(artifact: "Artifact") -> dict:  # noqa: C901
+def _build_sections_from_artifact(artifact: "Artifact", *, _catalogs=None) -> dict:  # noqa: C901
     """Build per-file Explorer data dict from an Artifact (ingestion-based path)."""
+    from corpusfm.core.rendering.catalog import CatalogScope
+
+    if _catalogs is None:
+        _catalogs = CatalogScope()
     identity  = artifact.identity
     provenance = artifact.provenance
     # Prefer the server-injected sidecar map, else the self-contained map baked into
@@ -1443,19 +1388,6 @@ def _build_sections_from_artifact(artifact: "Artifact") -> dict:  # noqa: C901
         ) if artifact.type.value == "AddonXML" else False,
     }
 
-    # Build style_colors from ThemeCatalog items
-    style_colors: dict[str, str] = {}
-    for _item in artifact.items.values():
-        if _item.section == "ThemeCatalog" and not _item.is_folder:
-            for _src in _item.xml_sources:
-                try:
-                    _te = ET.fromstring(_src.xml)
-                    _css = _te.find("CSS")
-                    if _css is not None and _css.text:
-                        style_colors.update(_build_style_colors(_css.text))
-                except ET.ParseError:
-                    pass
-
     # Group items by section in document order (dict preserves insertion order)
     sections_items: dict[str, list] = {}
     for _item in artifact.items.values():
@@ -1490,11 +1422,70 @@ def _build_sections_from_artifact(artifact: "Artifact") -> dict:  # noqa: C901
     # Index once here (single pass), then every per-object lookup is O(1).
     _from_idx: dict = defaultdict(list)
     _to_idx: dict = defaultdict(list)
+    # Asset usage (packet 1478) is derived here, per artifact, and lives only in these local indexes:
+    # ingested or reconstructed explicit references plus exact image-content matches for inline
+    # layout images. The stored xref_map is not modified.
+    _usage = _asset_usage.compute(artifact)
     for _r in artifact.xref_map:
+        if _r.type == ASSET_EDGE:
+            continue
+        _from_idx[_r.from_id].append(_r)
+        _to_idx[_r.to].append(_r)
+    for _r in _usage.edges + _theme_usage.compute(artifact):
         _from_idx[_r.from_id].append(_r)
         _to_idx[_r.to].append(_r)
 
+    # Usage is known when ingestion recorded it (render 17+) or the exporter reconstructed it from the
+    # retained layout XML; only an artifact with neither can make no claim.
+    _asset_usage_recorded = _usage.explicit_source != "none" or int(getattr(artifact, "render_version", 0) or 0) >= 17
+    _asset_id_count: dict = {}
+    for _it in artifact.items.values():
+        if _it.section == _ASSET_SECTION and _it.xml_sources:
+            _aid = asset_identity_from_xml(_it.xml_sources[0].xml)[0]
+            if _aid:
+                _asset_id_count[_aid] = _asset_id_count.get(_aid, 0) + 1
+    # The ingestion diagnostics name each distinct unlinked reference: "LibraryCatalog/id:<id> key:…".
+    _asset_unlinked: dict = {}
+    for _u in (getattr(artifact.completeness_profile, "unresolved_uuids", None) or []):
+        if _u.startswith(f"{_ASSET_SECTION}/id:"):
+            _aid = _u[len(f"{_ASSET_SECTION}/id:"):].split(" ", 1)[0]
+            _asset_unlinked.setdefault(_aid, []).append(_u.split(" ", 1)[1] if " " in _u else _u)
+    for _aid, _forms in _usage.unlinked_by_id.items():
+        _asset_unlinked.setdefault(_aid, []).extend(_forms)
+    _inline_note = ""
+    if _usage.inline_sites:
+        _parts = [f"{_usage.inline_matched} linked by exact image-content match"]
+        if _usage.inline_ambiguous:
+            _parts.append(f"{_usage.inline_ambiguous} matching more than one catalog asset (not linked)")
+        if _usage.inline_unmatched:
+            _parts.append(f"{_usage.inline_unmatched} matching no catalog asset (not linked)")
+        if _usage.inline_unrecognized:
+            _parts.append(f"{_usage.inline_unrecognized} with no PNG/JPEG/BMP/SVG rendition to compare (not linked)")
+        _inline_note = (f"Layouts embed {_usage.inline_sites} inline image(s) without a catalog ID: "
+                        + "; ".join(_parts) + ".")
+        if _usage.inline_sites != _usage.inline_matched:
+            _inline_note += (" Images that are not linked are not attributed to any asset, so a count "
+                             "here does not establish that an asset is unused.")
+
+    _cmp_ctx = _compare_context_for(artifact)
+    _fs_captured = _file_settings.captured(artifact) or not _file_settings.applies(artifact)
+
     for section_key, section_label in SECTION_ORDER:
+        if section_key == _file_settings.SECTION and not _fs_captured:
+            # Ingested before File Settings were captured: say they are unknown, never "none".
+            _note_id = "_FILESETTINGS_NOT_CAPTURED"
+            sections[section_key] = {
+                "label": section_label, "item_names": [_note_id], "folder_children": {},
+                "item_data": {_note_id: {
+                    "display_name": "File Settings",
+                    "summary": "File Settings were not captured for this artifact",
+                    "body": _file_settings.not_captured_note(),
+                    "is_folder": False, "is_separator": False, "is_marker": False,
+                    "xref": {}, "xml_sources": [], "xml": "", "dead_end": False, "attrs": {},
+                    "coverage_note": True}},
+                "display_count": "?",
+            }
+            continue
         # BaseDirectoryCatalog is FM's internal package registry — meaningful only
         # in SaveAsXML (host file), not in the addon XML itself.
         if section_key == "BaseDirectoryCatalog" and _is_addon_xml:
@@ -1641,6 +1632,11 @@ def _build_sections_from_artifact(artifact: "Artifact") -> dict:  # noqa: C901
 
             summary, body = _split_rendered_text(_item.rendered_text, _item.name)
             search_rendered = _item.rendered_text
+            if section_key in _SOURCE_READ_SECTIONS and not is_fldr and not is_separator and _item.xml_sources:
+                # Read from the STORED source with the current renderer (packet 1478), so an artifact
+                # ingested before the menu/theme detail renderer shows it too, exactly as Diff compares.
+                search_rendered = _compare_body(_item, _cmp_ctx)
+                summary, body = _split_rendered_text(search_rendered, _item.name)
             search_sources = None
             xml_srcs = [{"catalog": s.catalog, "xml": _pretty_xml(s.xml)} for s in _item.xml_sources]
             primary_xml = xml_srcs[0]["xml"] if xml_srcs else ""
@@ -1721,13 +1717,19 @@ def _build_sections_from_artifact(artifact: "Artifact") -> dict:  # noqa: C901
                 entry["sort_created"] = _ck
             if section_key == "LayoutCatalog" and not is_fldr and not is_separator:
                 _layout_xml = _item.xml_sources[0].xml if _item.xml_sources else ""
-                wf = _extract_wireframe(_layout_xml, style_colors)
-                if wf:
-                    entry["wireframe"] = wf
+                # The Layout view is built in the browser, for the selected layout only, from this
+                # source and its own referenced theme — never precomputed here (no cross-theme merge).
                 objs = extract_layout_objects(_layout_xml)
                 if objs:
                     obj_dicts = [o.to_dict() for o in objs]
                     _link_object_field_ids(obj_dicts, xref_item.get("uses_fields"))
+                    # Objects that hold their own inline image: a count only; the browser decodes the
+                    # selected one from this layout's source on an explicit "Show image" click.
+                    _oimg = _usage.object_images.get(_item.item_id, {})
+                    for _od in obj_dicts:
+                        _z = _od.get("z", 0)         # to_dict drops a zero z
+                        if _oimg.get(_z):
+                            _od["inline_images"] = _oimg[_z]
                     entry["objects"] = obj_dicts
 
             if section_key == "ScriptCatalog" and not is_fldr and not is_separator:
@@ -1740,6 +1742,7 @@ def _build_sections_from_artifact(artifact: "Artifact") -> dict:  # noqa: C901
                     # strings instead, mirroring the pipeline's rendered_text path.
                     steps_list, _ = _render_script_steps(
                         step_src.xml, _schema_ver, include_display_parts=True,
+                        _catalogs=_catalogs,
                     )
                     if _nm:
                         for _s in steps_list:
@@ -1768,6 +1771,9 @@ def _build_sections_from_artifact(artifact: "Artifact") -> dict:  # noqa: C901
                         entry["steps"] = steps_list
                         entry["body"] = bounded_steps_body
                         search_sources = _script_search_sources(steps_list, step_lines)
+                        _refs = _long_search_refs(steps_list)
+                        if _refs:
+                            search_sources["long_refs"] = _refs
 
             if section_key == "RelationshipCatalog" and not is_fldr and not is_separator and _item.xml_sources:
                 try:
@@ -1824,11 +1830,50 @@ def _build_sections_from_artifact(artifact: "Artifact") -> dict:  # noqa: C901
                     entry["field_calcs"] = [{"label": "Formula", "text": _cf_f}]
                     entry["body"] = (body or "").split("\n\n", 1)[0]
 
+            if section_key == _ASSET_SECTION and _item.xml_sources:
+                # Asset Catalog (packet 1478): metadata from the STORED source, so an artifact
+                # ingested before the asset renderer reads truthfully too. The payload stays only in
+                # xml_sources (one copy); the preview decodes it in the browser on explicit request.
+                _am = asset_metadata(_item.xml_sources[0].xml)
+                _alines = asset_summary_lines(_am)
+                entry["display_name"] = _am.label
+                entry["summary"] = summary = _am.label
+                entry["body"] = "\n".join(_alines)
+                entry["xml"] = ""
+                _ad = _am.to_dict()
+                _ad["usage_recorded"] = _asset_usage_recorded
+                # A count of resolved reference SITES, not of distinct objects.
+                _uses = _to_idx.get(_item.item_id, ())
+                _ad["use_count"] = len(_uses)
+                _ad["use_explicit"] = sum(1 for _r in _uses if getattr(_r, "kind", "") == _asset_usage.EXPLICIT)
+                _ad["use_content"] = sum(1 for _r in _uses if getattr(_r, "kind", "") == _asset_usage.CONTENT)
+                if not _am.id:
+                    _ad["usage_unknown"] = ("This asset carries no ID, so no layout reference or image-content "
+                                            "match can be linked to it; its usage cannot be determined.")
+                elif _asset_id_count.get(_am.id, 0) > 1:
+                    _ad["usage_unknown"] = (f"{_asset_id_count[_am.id]} catalog assets carry ID {_am.id}, "
+                                            "so references to that ID are ambiguous and none is linked; "
+                                            "this asset's usage cannot be determined.")
+                if _usage.ambiguous_by_item.get(_item.item_id):
+                    _ad["content_ambiguous"] = (
+                        f"{_usage.ambiguous_by_item[_item.item_id]} inline layout image(s) hold exactly this "
+                        "asset's image but also another catalog asset's (or one without a unique ID); "
+                        "they are not linked.")
+                if _inline_note:
+                    _ad["inline_note"] = _inline_note
+                _unl = _asset_unlinked.get(_am.id, [])
+                if _unl:
+                    _ad["unlinked"] = (f"{len(_unl)} distinct layout reference form(s) name ID {_am.id} "
+                                       "but were not linked: " + "; ".join(_unl[:3])
+                                       + ("…" if len(_unl) > 3 else ""))
+                entry["asset"] = _ad
+                search_rendered = _am.label + "\n" + "\n".join(_alines)
+
             item_data[_item.item_id] = entry
 
             if not is_separator:
                 search_index.append(_search_entry(section_key, _item, search_rendered, summary,
-                                                  search_sources, is_fldr, title=entry.get("display_name", "") if section_key == "RelationshipCatalog" else ""))
+                                                  search_sources, is_fldr, title=entry.get("display_name", "") if section_key in ("RelationshipCatalog", _ASSET_SECTION) else ""))
                 if _item.dead_end and not is_fldr:
                     dead_count_by_section[section_key] = dead_count_by_section.get(section_key, 0) + 1
 
@@ -1843,6 +1888,8 @@ def _build_sections_from_artifact(artifact: "Artifact") -> dict:  # noqa: C901
             "item_data": item_data,
             "folder_children": fc,
         }
+
+    _aggregate_file_settings(sections)
 
     # Structural nav shortcuts (#10/#11) — resolved here against the FINISHED sections
     # so every clickable target provably exists; unresolvable targets become inert
@@ -1869,7 +1916,8 @@ def _build_sections_from_artifact(artifact: "Artifact") -> dict:  # noqa: C901
     _about = artifact.completeness_profile.to_dict()
     try:
         from corpusfm.core.render_diagnostics import scan as _scan_render
-        _fresh = _scan_render(artifact.items.values(), bool(_nm), _schema_ver)
+        _fresh = _scan_render(artifact.items.values(), bool(_nm), _schema_ver,
+                              _catalogs=_catalogs)
         _about["unresolved_in_render"] = _fresh["unresolved_in_render"]
         _about["empty_renders"] = _fresh["empty_renders"]
     except Exception:
@@ -1967,7 +2015,9 @@ def generate_explorer_html(inputs: "list[Artifact]", syntax_palettes: object = N
     from corpusfm.artifact import Artifact as _ArtifactCls
     if not inputs or not all(isinstance(a, _ArtifactCls) for a in inputs):
         raise TypeError("generate_explorer_html requires a non-empty list of Artifact objects")
-    files = [_build_sections_from_artifact(art) for art in inputs]
+    from corpusfm.core.rendering.catalog import CatalogScope
+    catalogs = CatalogScope()
+    files = [_build_sections_from_artifact(art, _catalogs=catalogs) for art in inputs]
     _apply_combined_cross_file_overlay(files, list(inputs))
     data = {"files": files, "multi_file": len(files) > 1}
     first_meta = data["files"][0]["metadata"]
@@ -1992,6 +2042,7 @@ def generate_explorer_html(inputs: "list[Artifact]", syntax_palettes: object = N
     _css      = _load_template("explorer.css") + "\n" + palette_css(selected)
     _fmhl_js  = _load_template("explorer_highlight.js")
     _graph_js = _load_template("explorer_graph.js")
+    _layout_js = _load_template("explorer_layout.js")
     _common = dict(
         # title lands in <title>…</title> (HTML), filename in `var filename = …;` (JS in <script>).
         # Both derive from the FM `File=` attribute — escape per-context or a crafted name is stored XSS.
@@ -2000,10 +2051,11 @@ def generate_explorer_html(inputs: "list[Artifact]", syntax_palettes: object = N
         title=_html.escape(title).replace("__CORPUSFM_", "&#95;_CORPUSFM_"),
         css=_css,
         alpine_js=_load_vendor("alpine.min.js"),
-        fuse_js=_load_vendor("fuse.min.js"),
+        fuse_js=_load_vendor("fuse.min.cjs"),
         filename=script_json(out_name),
         fmhl_js=_fmhl_js,
         graph_js=_graph_js,
+        layout_js=_layout_js,
         time_js=browser_time_js(),
         node_icon=_load_asset("corpusfm-wordmark-darkmode.svg"),
         hdr_wm_light=_load_asset("corpusfm-wordmark-lightmode.svg"),

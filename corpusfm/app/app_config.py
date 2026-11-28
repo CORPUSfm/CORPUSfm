@@ -166,6 +166,10 @@ class AppConfig:
     # plan_apply, dry_run_patch, and the apply loop — so it is broader than the MCP-only
     # enable_patching switch.
     restrict_apply_to_compartment: bool = True
+    # (packet 1478) Optional fine PUBLICATION diagnostics on a raw index run's indexing_stats JOR
+    # (evidence/1478-publication-diagnostics.md). DEFAULT OFF: a temporary operator diagnostic, read
+    # fresh at the start of each index run (no restart), set/restored via POST /api/settings/preferences.
+    index_publication_diagnostics: bool = False
     # External auth (packet 1065) — FMS-parity OIDC/OAuth + AD/LDAP for the web UI. NON-SECRET config
     # only (the OIDC client_secret + LDAP bind password live in the Corpus-Key-encrypted SETTING.OidcSecret
     # container, read via corpusfm.server.oidc_secrets — never here / in jor). One nested dict, shape:
@@ -314,6 +318,7 @@ def load_app_config(path: Optional[Path] = None, *, require_authority: bool = Fa
                     browser_connection_lifetime=_browser_connection_lifetime(
                         fm.get("browser_connection_lifetime", "")),
                     restrict_apply_to_compartment=bool(fm.get("restrict_apply_to_compartment", True)),
+                    index_publication_diagnostics=bool(fm.get("index_publication_diagnostics", False)),
                     external_auth=dict(fm.get("external_auth") or {}),
                 )
             if require_authority:
@@ -362,6 +367,7 @@ def load_app_config(path: Optional[Path] = None, *, require_authority: bool = Fa
             browser_connection_lifetime=_browser_connection_lifetime(
                 data.get("browser_connection_lifetime", "")),
             restrict_apply_to_compartment=bool(data.get("restrict_apply_to_compartment", True)),
+            index_publication_diagnostics=bool(data.get("index_publication_diagnostics", False)),
             external_auth=dict(data.get("external_auth") or {}),
         )
     except Exception:
@@ -397,6 +403,7 @@ def settings_to_fm_dict(config: AppConfig) -> dict:
         "initial_mcp_address_acknowledged": config.initial_mcp_address_acknowledged,
         "browser_connection_lifetime": _browser_connection_lifetime(config.browser_connection_lifetime),
         "restrict_apply_to_compartment": config.restrict_apply_to_compartment,
+        "index_publication_diagnostics": bool(config.index_publication_diagnostics),
         # NON-secret external-auth config (packet 1065); the OIDC client_secret + LDAP bind password
         # ride the SETTING.OidcSecret container, never here.
         "external_auth": dict(config.external_auth or {}),
@@ -520,6 +527,8 @@ def save_app_config(config: AppConfig, path: Optional[Path] = None) -> None:
     # Packet 1066: default True, so write it ALWAYS (an explicit False — "pull the stops" — must
     # round-trip, not be dropped back to the restrictive default).
     payload["restrict_apply_to_compartment"] = bool(config.restrict_apply_to_compartment)
+    if config.index_publication_diagnostics:
+        payload["index_publication_diagnostics"] = True
     if config.external_auth:
         payload["external_auth"] = dict(config.external_auth)
     p.write_text(yaml.dump(payload, default_flow_style=False), encoding="utf-8")

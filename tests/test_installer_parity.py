@@ -534,7 +534,7 @@ def _a6_code(platform):
 
 @pytest.mark.parametrize("platform,verify,wipe", [
     ("linux", "sha256sum -c -", 'rm -rf "$PY_HOME"'),
-    ("windows", "Get-VerifiedInput $script:PythonEmbedRecord", "Remove-Item $PyDir -Recurse -Force"),
+    ("windows", "Get-VerifiedInput $script:PythonRuntimeRecord", "Remove-Item $PyDir -Recurse -Force"),
 ])
 def test_A6_the_replacement_runtime_is_VERIFIED_BEFORE_THE_OLD_ONE_IS_DESTROYED(platform, verify,
                                                                                 wipe):
@@ -562,7 +562,7 @@ def test_A6_the_replacement_runtime_is_VERIFIED_BEFORE_THE_OLD_ONE_IS_DESTROYED(
 
 @pytest.mark.parametrize("platform,verify,wipe", [
     ("linux", "sha256sum -c -", 'rm -rf "$PY_HOME"'),
-    ("windows", "Get-VerifiedInput $script:PythonEmbedRecord", "Remove-Item $PyDir -Recurse -Force"),
+    ("windows", "Get-VerifiedInput $script:PythonRuntimeRecord", "Remove-Item $PyDir -Recurse -Force"),
 ])
 def test_A6_REORDERING_VERIFY_AFTER_WIPE_IS_CAUGHT(platform, verify, wipe):
     """The control: the ordering assertion must actually depend on the order."""

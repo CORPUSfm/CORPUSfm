@@ -22,6 +22,11 @@ generated one. Two small round markers sit next to it; hover or tab to one to se
 - **I** — the artifact is in the search index (it pulses while indexing is queued).
 - **J** — a job created it.
 
+Cards and the detail pop-over never wait for the search index. Its status is read in the background
+and applied in place once confirmed, so an **I** marker can appear a moment after the cards do; until
+then a card shows no index marker, which means *not yet known*, not *not indexed*. The marker also
+updates by itself when an Index job finishes.
+
 A job-created card also names the **FileMaker server the job took the XML from**, so the same
 file pulled from two servers stays easy to tell apart. When two different servers share a name,
 the card adds the host. The full server name and address are in the detail pop-over. Artifacts a
@@ -46,7 +51,9 @@ filters, the counts beside each facet reflect what's available.
 
 - **Search** matches an artifact's name, description, and notes.
 - **Tags** and **system tags** (type, FileMaker version, indexed/unindexed) filter the set.
-  See [Tags & filtering](/docs/tags).
+  See [Tags & filtering](/docs/tags). The **Indexed** and **Unindexed** facets show **…** and stay
+  unavailable until the search-index status has been read. If one is already selected, the page says
+  it is waiting for that status and keeps showing the last confirmed results.
 - **Latest-only** collapses each file to its most recent version.
 - **From / To dates** are your browser's calendar days: From starts at your local midnight and To runs
   through the end of that local day — including days that are 23 or 25 hours long at a daylight-saving
@@ -64,6 +71,9 @@ rather than loading everything, so a big corpus stays responsive.
 Opening a card gives you the artifact up close:
 
 - **Name and description** — editable. The description is yours to annotate.
+- **Search index** — **Indexed** or **Not indexed** once the status is known (it fills in after the
+  pop-over opens), or **Index status unavailable** if it could not be read. The index actions appear
+  only once the status is known.
 - **Notes** ("Agent notes") — read-only by default; an AI assistant working over
   [MCP](/docs/mcp) can leave context here. Click **Edit** to add your own.
 - **History** — this artifact's activity trail: its arrival, diffs, Explorer exports, patches,
@@ -127,19 +137,22 @@ The catalog is the launch point for the rest of CORPUSfm:
 Some updates change what ingestion stores — for example a parser fix — and each update says whether
 it does. When it does, the update marks every schema artifact already in the catalog **Needs
 re-ingestion**, because those artifacts keep the old results until they're re-ingested. This happens
-whether you update from **Settings → Updates** or by running the installer. A banner on this page gives
-the count, the **Needs re-ingestion** filter lists them, and the detail pop-over names the update that
-marked them. Files imported after the update aren't marked.
+whether you update from **Settings → Updates** or by running the installer. Only artifacts that keep
+their source XML can be re-ingested, so only those are shown as needing it. A dismissable notice after
+the update offers **Re-ingest affected**, the **Needs re-ingestion** filter lists them, and the detail
+pop-over names the update that marked them. Files imported after the update aren't marked.
 
-An update that doesn't change ingestion clears the marks. That clears the reminder only: it doesn't mean
-those artifacts were re-ingested, so re-ingest them yourself if the earlier update mattered to you.
+An update that doesn't change ingestion leaves existing marks in place: an artifact stays **Needs
+re-ingestion** across later updates until it is re-ingested. If you hadn't dismissed or acted on the
+earlier notice, it appears again after such an update; once dismissed, the filter is where they stay
+listed.
 
-**Re-ingest affected** — on the banner, and on the notice shown after the update — queues every marked
-artifact that has stored source XML. Nothing starts until you choose it. Artifacts already queued aren't
-queued twice, and ones without stored source XML are counted and left alone — import those files again.
-Each mark clears when that artifact's re-ingest commits; a failed re-ingest keeps it, with the error and
-**Restart** in the Queue. Dismissing the notice doesn't clear anything: the banner and the filter stay
-until the artifacts are re-ingested.
+**Re-ingest affected** queues every one of them; you can also filter by **Needs re-ingestion**, select,
+and choose **Re-ingest**. Nothing starts until you choose it. Once anyone queues them, the notice is
+gone for everyone — the Queue then shows the work. Artifacts already queued aren't queued twice. Each
+mark clears when that artifact's re-ingest commits; a failed re-ingest keeps it, with the error and
+**Restart** in the Queue. Dismissing the notice doesn't clear anything: the filter keeps listing them
+until they are re-ingested.
 
 ## Paste a clip
 

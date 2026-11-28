@@ -191,9 +191,9 @@ def _run_job_body(
 
         # Ingest → Artifact and store
         try:
-            from corpusfm.ingestion.pipeline import ingest
+            from corpusfm.storage.artifact_store import timed_ingest
             from corpusfm.core.filenames import primary_name_from_filename
-            artifact = ingest(xml_bytes, db_label, source_type="job")
+            artifact = timed_ingest(xml_bytes, db_label, source_type="job")
             # Naming doctrine: the PRIMARY name is the FMS file's name, suffix dropped.
             meta = backend.store_artifact(
                 artifact, xml_bytes=xml_bytes, label=primary_name_from_filename(db_label),

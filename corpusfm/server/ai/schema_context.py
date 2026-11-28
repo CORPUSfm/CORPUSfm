@@ -251,9 +251,11 @@ def focus_seeds_from_search(artifact, query, cfg, *, top_k: int = 8):
         return None
     seeds: list = []
     for r in results or []:
-        name = (r.get("item_name") or "").strip()
-        if name and name not in seeds:
-            seeds.append(name)
+        # The item_id names the exact object; a name would seed the first same-named item instead.
+        item_id = r.get("item_id") or ""
+        seed = item_id if item_id in artifact.items else (r.get("item_name") or "").strip()
+        if seed and seed not in seeds:
+            seeds.append(seed)
     return seeds or None
 
 

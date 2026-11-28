@@ -1,6 +1,6 @@
 """corpusfm MCP server — mode-aware tool registration.
 
-App mode (81 tools — the non-server code path; co-located server is the only real deployment):
+App mode (100 tools — the non-server code path; co-located server is the only real deployment):
   list_artifacts      — list stored artifacts in the archive (optional tag filter)
   get_artifact_types  — the artifact TYPES the catalog holds and what each one supports
   delete_source       — delete an artifact's retained source XML to reclaim storage
@@ -35,6 +35,7 @@ App mode (81 tools — the non-server code path; co-located server is the only r
   list_registrations  — list git export registrations
   export_to_git       — export an artifact to a named registration
   semantic_search     — natural language search over indexed items (scope to one record with ref=)
+  literal_search      — exact literal text in every selected record's stored objects (names + full rendered text, all sections, deliverables); complete read-only scan, no index; unreadable records disclosed
   get_index_status    — is one artifact in the search index + how many docs (the `indexed` badge over MCP)
   get_server_info     — CORPUSfm version / mode / tool count / FM support / index-configured
   temporal_diff       — compare schema changes over a time window
@@ -68,6 +69,23 @@ App mode (81 tools — the non-server code path; co-located server is the only r
   get_schema_gaps     — an artifact's ACTIONABLE schema gaps (unknown step IDs / ref types / sections) + the YAML to extend
   try_schema_yaml     — dry-run a candidate mappings/structure YAML overlay vs the artifact (resolve/clobber safeguard; never writes shipped YAML)
 
+  the 18 WORK tools (packet 1471 — the connected user's own Work actions, same records and rules as the Work page; gate library_mcp, owner = the credential's user id, Job mode needs Automation; never usable unauthenticated):
+  work_list           — page/search checkouts, saved Diffs and explanations (mine by default, or everyone's / one owner's)
+  work_get            — one checkout: tracks, source availability, the pending check-in's state, waypoints newest first (paged)
+  work_get_checkin    — one check-in's lifecycle: waiting on its exact Job runs / ready / blocked / comparing / failed with reason / complete with waypoint + Diff ids
+  work_get_diff       — one saved Diff: counts, a filtered page of changed objects, its explanations, and the path of the saved page (never regenerated)
+  work_read_text      — the complete saved Scope, Goal or explanation text in pages (code-point offsets, a revision that refuses a change between pages; packet 1473)
+  work_read_list      — the complete stored list behind a shortened one, in pages: an explanation's selected objects, or a search's matched object names in one saved Diff (packet 1473)
+  work_preview_checkout — what a new checkout would hold (comparable artifacts + pruning notices); writes nothing
+  work_create_checkout — create a checkout owned by the connected user from catalog artifacts + Scope/Goal
+  work_update_checkout — the owner edits Scope/Goal while Open, closes, or reopens
+  work_start_checkin  — account for EVERY track (job / artifact / carry); returns the check-in id + state, never a waypoint claim; the server finishes it when its artifacts land
+  work_advance_checkin — the owner moves a check-in on now (retry a failed comparison, or start one that is ready)
+  work_cancel_checkin — discard an unfinished check-in (Jobs it started keep running; artifacts stay)
+  work_add_explanation / work_edit_explanation / work_delete_explanation — the owner's account of changes, against objects of one saved Diff, while Open
+  work_preview_deletion — exact counts a waypoint (+ every later one) or whole-checkout deletion would remove, or the interrupted deletion it would finish
+  work_delete_waypoint / work_delete_checkout — owner deletion confirmed by the preview's `confirmation` (bound to the exact records it would remove); repeating finishes an interrupted one
+
   the 4 STABLE update-control-plane tools (packet 1124 — permanent short names, a compatibility promise; the update rendezvous does NOT depend on discovering a newly-named status tool after each release):
   server_capabilities — read-only rendezvous: running version/build/head + mode, control-plane revision, whether the four update tools are registered, MCP/FastMCP version + list-changed-notification support (fact, not a client-refresh promise), and the VS Code recovery order. No tool dump / secrets / paths / tokens
   update_check        — explicit read-only observation through the shared Settings-updater authority (asks the fixed elevated one-shot to refresh refs with an impossible consent; the service performs no git operation): the exact current/target head + version, head_build_version + stamp_repair (OBSERVED ONLY — a stale runtime build stamp on a current checkout; there is no in-app repair, an installer run rewrites it), behind count, privacy-safe classification booleans, apply_allowed, and the installer handoff when elevated work is required
@@ -97,7 +115,7 @@ list_server_logs / read_server_log ride the first two of those rails (packet 136
 approved directories, an opaque id instead of any path, and no plan/execute step because they mutate
 nothing.
 
-Server mode adds 7 more tools (88 total; registered only in server mode):
+Server mode adds 7 more tools (107 total; registered only in server mode):
   list_jobs           — list jobs (name, uuid, owner file, schedule, last run) — filterable by file
   run_job             — trigger a named job (pulls fresh XML from FMS); returns run_id
   get_job_run         — exact per-run status/outcome by run_id (active queue → HISTORY, no "latest")
@@ -269,8 +287,10 @@ def _build_cfm_verifier_class():
                 u = None
             if u is None:
                 return None
+            # subject = the immutable CORPUSfm user id, as on an OAuth token (packet 1471): Work
+            # ownership keys on it, never on the username.
             return AccessToken(token=token, client_id="cfm:" + u.username,
-                               scopes=sorted(u.gates), claims={"user": u.username})
+                               scopes=sorted(u.gates), subject=u.id, claims={"user": u.username})
 
     return _CfmTokenVerifier
 
@@ -525,7 +545,38 @@ def _mcp_actor() -> str:
     if at is None:
         return "unknown"
     claims = getattr(at, "claims", None) or {}
-    return claims.get("user") or getattr(at, "client_id", None) or "unknown"
+    return claims.get("user") or token_client_id(at) or "unknown"
+
+
+def token_client_id(at) -> "Optional[str]":
+    """The client id the credential was issued to. FastMCP 4's MultiAuth replaces ``client_id`` with a
+    JSON tuple qualified by the verifying source and keeps the issued value as ``original_client_id``;
+    FastMCP 3 has only ``client_id``."""
+    return getattr(at, "original_client_id", None) or getattr(at, "client_id", None)
+
+
+def _work_actor():
+    """The Work actor for this MCP call: the ACTIVE CORPUSfm user the credential resolves to, by the
+    immutable user id (``AccessToken.subject``, on both OAuth and manual tokens), with Automation taken
+    from this connection's live scopes. Never from a tool argument; never the audit username. A call
+    with no named user — including unauthenticated local/source MCP — cannot own Work (packet 1471)."""
+    from corpusfm.mcp.work_tools import Refused
+    from corpusfm.server.work.service import Actor
+    at = _current_access_token()
+    uid = str(getattr(at, "subject", "") or "") if at is not None else ""
+    if not uid:
+        raise Refused("Work belongs to a named CORPUSfm user. Connect this MCP client with your own "
+                      "CORPUSfm credential (MCP token or OAuth sign-in); unauthenticated MCP cannot "
+                      "use Work.")
+    from corpusfm.app.web import users as _us
+    try:
+        u = _us.get_user_by_id(uid, raise_on_error=True)
+    except _us.UserStoreUnavailable as exc:
+        raise Refused(f"CORPUSfm users could not be read, so this connection's user is unknown: {exc}")
+    if u is None or not u.active:
+        raise Refused("This connection's CORPUSfm user no longer exists or is deactivated.")
+    scopes = set(getattr(at, "scopes", None) or [])
+    return Actor(u.id, u.display_name or u.username, "automation" in scopes and u.has_gate("automation"))
 
 
 # ── Tool → gate map (single source of truth) ─────────────────────────────────────
@@ -564,6 +615,7 @@ _TOOL_GATES: dict = {
     "list_registrations": "library_mcp",
     "export_to_git": "library_mcp",
     "semantic_search": "library_mcp",
+    "literal_search": "library_mcp",
     "get_index_status": "library_mcp",
     "get_server_info": "library_mcp",
     "temporal_diff": "library_mcp",
@@ -621,6 +673,26 @@ _TOOL_GATES: dict = {
     "execute_fms_message_clients": "fms_api",
     "list_server_logs": "fms_api",
     "read_server_log": "fms_api",
+    # library_mcp — Work (packet 1471): the Work page's own gate; owner/state rules are the service's,
+    # and Job mode additionally needs this connection's Automation scope.
+    "work_list": "library_mcp",
+    "work_get": "library_mcp",
+    "work_get_checkin": "library_mcp",
+    "work_get_diff": "library_mcp",
+    "work_read_text": "library_mcp",
+    "work_read_list": "library_mcp",
+    "work_preview_checkout": "library_mcp",
+    "work_create_checkout": "library_mcp",
+    "work_update_checkout": "library_mcp",
+    "work_start_checkin": "library_mcp",
+    "work_advance_checkin": "library_mcp",
+    "work_cancel_checkin": "library_mcp",
+    "work_add_explanation": "library_mcp",
+    "work_edit_explanation": "library_mcp",
+    "work_delete_explanation": "library_mcp",
+    "work_preview_deletion": "library_mcp",
+    "work_delete_waypoint": "library_mcp",
+    "work_delete_checkout": "library_mcp",
     # automation — jobs / monitoring (server mode only)
     "get_layout_data_bindings": "library_mcp",
     "list_jobs": "automation",
@@ -4396,10 +4468,16 @@ def semantic_search(
     Returns a ranked list with file, section, item name, the evidence layer (object_raw =
     deterministic rendered text; object_summary = an optional AI-summary layer), and the indexed
     snippet. Search works from the raw layer alone — no summaries required; when a summary layer
-    exists it can additionally match and is labelled as such.
+    exists it can additionally match and is labelled as such. Each hit carries its exact address
+    (`ref` = record UUID, `item_id` = the object within it) and a `Retrieve:` line naming the call
+    that loads it: get_object(artifact_path=ref, name_or_id=item_id) for a parsed object (exact when
+    names repeat), or get_deliverable(ref) for a stored deliverable — its whole text (item_id
+    `Deliverable`) or an object parsed from a stored fmClip — which has no persisted parsed object.
+    A raw hit is served only once that record's raw index completed; summary hits are served
+    regardless.
     """
     from corpusfm.app.app_config import load_app_config
-    from corpusfm.server.ai.vector_index import get_vector_index
+    from corpusfm.server.ai.vector_index import DELIVERABLE_ITEM_ID, RETRIEVAL_DELIVERABLE, get_vector_index
 
     selector = snapshots.strip().lower() if isinstance(snapshots, str) else snapshots
     if selector not in _SNAPSHOT_SELECTORS:
@@ -4457,12 +4535,184 @@ def semantic_search(
     for i, r in enumerate(results, 1):
         dist = f"{r['distance']:.3f}" if r.get("distance") is not None else "?"
         layer = r.get("layer") or "object_raw"
+        part = (f"  Matched part: {r.get('chunk', 0) + 1} of {r['chunks']}"
+                if (r.get("chunks") or 1) > 1 else "")
+        address = ""
+        if r.get("uuid") and r.get("item_id"):
+            # A deliverable hit (whole text, or an object parsed from a stored fmClip) has no persisted
+            # Artifact for get_object to load: it is read by its record.
+            deliverable = (r["item_id"] == DELIVERABLE_ITEM_ID
+                           or r.get("retrieval") == RETRIEVAL_DELIVERABLE)
+            fetch = (f"get_deliverable(ref={r['uuid']!r})" if deliverable
+                     else f"get_object(artifact_path={r['uuid']!r}, name_or_id={r['item_id']!r})")
+            address = (f"\n   Address: ref={r['uuid']}  item_id={r['item_id']}"
+                       f"\n   Retrieve: {fetch}")
         out.append(
             f"{i}. [{r['folder_name']}] {r['item_name']}\n"
-            f"   File: {r['file_name']}  Snapshot: {r['timestamp']}  Distance: {dist}  Layer: {layer}\n"
+            f"   File: {r['file_name']}  Snapshot: {r['timestamp']}  Distance: {dist}  Layer: {layer}{part}"
+            f"{address}\n"
             f"   {r['document'][:120]}{'...' if len(r['document']) > 120 else ''}"
         )
     return "\n".join(out)
+
+
+@mcp.tool()
+def literal_search(
+    query: str,
+    case_sensitive: bool = False,
+    snapshots: str = "all",
+    ref: str = None,
+    file_name: str = None,
+    limit: int = 20,
+    offset: int = 0,
+    archive_dir: str = None,
+) -> str:
+    """Find LITERAL text in stored objects across the corpus — a complete scan, no index needed.
+
+    Reads every selected record's stored content now and matches the query as a contiguous literal in
+    each object's NAME and its full RENDERED TEXT (separately — never across the two). Covers every
+    parsed section, including ones semantic_search omits (field definitions/calculations, etc.), every
+    snapshot whether or not it is indexed, parsed fmClip items, fmScript/fmCalc stored text, and
+    PatchXML stored XML. Content the renderer never put into rendered text is not searched; this is
+    not a raw-XML search. No embedding endpoint is used.
+
+    Args:
+        query:          Literal text. Punctuation has no syntax (no wildcards, regex, stemming or fuzzy
+                        matching); line breaks and indentation match only exactly. Empty or
+                        whitespace-only is refused.
+        case_sensitive: False (default) ignores capitals as Explorer does (simple Unicode case mapping,
+                        not full casefolding or normalization). True compares exact characters.
+        snapshots:      "all" (default) or "latest" — the same lineage rule as
+                        list_artifacts(latest_only=True) and semantic_search.
+        ref:            Scope to ONE record (record UUID / primary name / any resolvable ref); an
+                        ambiguous ref is refused. Wins over ``snapshots``.
+        file_name:      The display FM file name filter (with/without .fmp12) — not an identity: two
+                        different files sharing a name both stay in.
+        limit/offset:   Page of matching OBJECTS (default 20, max 50). Every page rescans; the total is
+                        counted over all successfully read records.
+
+    One result per (record uuid, item_id) — two same-named objects stay two results; a name+text
+    match stays one. Each carries the record's name/type/file/timestamp, the object's section and
+    name, which fields matched with occurrence counts, and up to three bounded excerpts with exact
+    code-point offsets and line numbers in the original text. A whole stored deliverable has
+    item_id null and is matched on its record title and its stored content. The query is always
+    matched in full; only its echo in the response is shortened (with its length) when long. ``complete`` is true only when every selected record was read; unreadable records
+    are listed, so a no-match answer is never claimed for content that was not read.
+    """
+    import json as _json
+    from corpusfm.core.filenames import ensure_fmp12
+    from corpusfm.server import literal_search as ls
+
+    try:
+        pattern = ls.compile_query(query, case_sensitive=bool(case_sensitive))
+    except ls.QueryError as exc:
+        return f"ERROR: {exc}"
+    selector = snapshots.strip().lower() if isinstance(snapshots, str) else snapshots
+    if selector not in _SNAPSHOT_SELECTORS:
+        return f"ERROR: snapshots must be 'all' or 'latest' (got {snapshots!r})."
+    try:
+        limit = max(1, min(ls.MAX_LIMIT, int(limit)))
+        offset = max(0, int(offset))
+    except Exception:
+        return "ERROR: limit and offset must be integers."
+
+    adir = Path(archive_dir) if archive_dir else None
+    scope_uuid = None
+    if ref:
+        try:
+            scope_uuid = _artifact_uuid(ref, adir)
+        except Exception as exc:
+            return f"ERROR resolving ref: {exc}"
+
+    backend = get_backend(adir)
+    metas, _tags, latest_by_uuid, view = _catalog_view(backend)
+    if metas is None:
+        return _catalog_unavailable_message(view)
+
+    notes: list = []
+    if scope_uuid is not None:
+        metas = [m for m in metas if m.uuid == scope_uuid]
+        if not metas:
+            return f"ERROR: no artifact found for {ref!r} in the catalog."
+        if selector != "all":
+            notes.append(f"Note: ref selects one exact record, so snapshots={selector!r} was not applied.")
+    elif selector == "latest":
+        verdict = latest_by_uuid or {}
+        metas = [m for m in metas if m.uuid and verdict.get(m.uuid, True)]
+    if file_name and file_name.strip():
+        want = ensure_fmp12(file_name.strip()).lower()
+        metas = [m for m in metas if ensure_fmp12(m.file_name or "").lower() == want]
+
+    def _record_info(m) -> dict:
+        return {"uuid": m.uuid, "artifact_name": m.name or None, "type": m.artifact_type,
+                "file": (m.file_name if (m.file_name and m.is_schema) else None),
+                "timestamp": m.timestamp or None}
+
+    res = ls.scan(backend, metas, pattern, limit=limit, offset=offset, record_info=_record_info)
+
+    echo = ls.query_echo(query)
+    q_shown = repr(echo["preview"]) + (f" ({echo['length']} chars, echo truncated)"
+                                       if echo["truncated"] else "")
+
+    def _render(results: list, shortened: bool) -> str:
+        returned = len(results)
+        more = res.matched_objects > offset + returned
+        payload = {
+            "query": echo, "case_sensitive": bool(case_sensitive),
+            "selection": {"snapshots": selector, "ref": scope_uuid, "file_name": file_name or None},
+            "selected_records": res.selected, "scanned_records": res.scanned,
+            "failed_records": len(res.failed), "failures": res.failed[:ls.MAX_LISTED_FAILURES],
+            "failures_listed": min(len(res.failed), ls.MAX_LISTED_FAILURES),
+            "complete": res.complete,
+            "matched_objects": res.matched_objects, "offset": offset, "limit": limit,
+            "returned": returned, "next_offset": (offset + returned) if more else None,
+            "page_shortened_for_response_budget": shortened,
+            "coverage": ls.COVERAGE_NOTE, "observation": ls.OBSERVATION_NOTE,
+            "results": results,
+        }
+        if res.matched_objects:
+            head = (f"{res.matched_objects} matching object(s) in {res.scanned} of {res.selected} "
+                    f"selected record(s) for {q_shown}"
+                    + (f" (showing {offset + 1}–{offset + returned})" if returned else
+                       f" (none at offset {offset})") + ":")
+        elif res.complete:
+            head = f"No matches for {q_shown} in the {res.selected} selected record(s)."
+        else:
+            head = (f"No matches for {q_shown} in the {res.scanned} record(s) read; "
+                    f"{len(res.failed)} selected record(s) could not be read, so this is NOT a "
+                    f"no-match answer for them.")
+        lines = notes + [head]
+        if res.failed and res.matched_objects:
+            lines.append(f"INCOMPLETE: {len(res.failed)} selected record(s) could not be read; "
+                         f"the count covers only the records that were read.")
+        for r in results:
+            where = r["item_id"] or f"whole stored {r['type']}"
+            lines.append(f"- [{r['section'] or r['content_source']}] {r['name'] or r['artifact_name']}"
+                         f"  ·  {r['artifact_name']} ({r['type']}, {r['timestamp']})"
+                         f"  ·  {', '.join(r['matched_fields'])}  ·  {where}  ·  uuid {r['uuid']}")
+        if more:
+            lines.append(f"… more results — call again with offset={offset + returned}.")
+        if shortened:
+            lines.append("Page shortened to fit the MCP result budget; next_offset continues from "
+                         "the last returned result.")
+        lines += ["", "--- STRUCTURED (machine-readable JSON) ---",
+                  _json.dumps(payload, ensure_ascii=False)]
+        return "\n".join(lines)
+
+    results = list(res.results)
+    text = _render(results, False)
+    while results and _estimate_tokens(text) > _RESULT_TOKEN_BUDGET:
+        results.pop()
+        text = _render(results, True)
+    stalled = not results and res.matched_objects > offset
+    if stalled or _estimate_tokens(text) > _RESULT_TOKEN_BUDGET:
+        # Never hand the backstop a structured result to byte-truncate, nor a continuation that
+        # cannot advance.
+        return (f"ERROR: the literal_search response for {q_shown} does not fit the "
+                f"~{_RESULT_TOKEN_BUDGET}-token MCP result budget even with "
+                f"{'one result' if stalled else 'no results'} ({res.matched_objects} matching "
+                f"object(s); offset {offset}). Narrow the selection with ref or file_name.")
+    return text
 
 
 @mcp.tool()
@@ -4495,9 +4745,19 @@ def get_index_status(ref: str, archive_dir: str = None) -> str:
         return f"{name} — index status could not be established ({exc}).\n  uuid: {uuid}"
     atype = getattr(meta, "artifact_type", "")
     indexable = getattr(meta, "is_schema", False) or atype in ("fmClip", "fmScript", "fmCalc")
-    if st["total"] == 0:
+    if st["raw"] == 0:
+        # `raw` counts only a verified-complete slice (packet 1478, Part B); a partial one is not indexed.
+        try:
+            state = index.raw_state(uuid)
+        except IndexMembershipUnavailable as exc:
+            return (f"{name} — index status could not be established: its raw-slice state is unknown "
+                    f"({exc}).\n  uuid: {uuid}")
+        why = (" A raw index write is in progress or did not complete (failed, cancelled or "
+               "interrupted); its partial content is not searchable." if state in ("pending", "unverified")
+               else "")
         tail = " Index it with index_artifact." if indexable else " This type is not indexable."
-        return f"{name} ({atype}) — NOT indexed (0 docs).{tail}\n  uuid: {uuid}"
+        summ = f" {st['summary']} summary doc(s) remain searchable." if st.get("summary") else ""
+        return f"{name} ({atype}) — NOT indexed (0 complete raw docs).{why}{summ}{tail}\n  uuid: {uuid}"
     return (f"{name} ({atype}) — INDEXED.\n"
             f"  uuid:                        {uuid}\n"
             f"  raw docs (search substrate): {st['raw']}\n"
@@ -4555,7 +4815,8 @@ def get_server_info() -> str:
         f"CORPUSfm {__version__}",
         f"  mode:         {'co-located server' if _SERVER_MODE else 'local (dev/test)'}",
         f"  MCP tools:    {n_tools} (co-located; fewer register in local mode)",
-        "  FM support:   FM 21+ (schema 2.2.0.0–2.3.0.0; FM 2026 first-class)",
+        "  FM support:   FM 21+ (schema 2.2.0.0–2.3.0.1 validated; newer schemas read with a "
+        "compatibility notice)",
         idx_line,
         clock,
     ] + (["  database:     PAUSED — CORPUSfm cannot read FileMaker; it recovers automatically"]
@@ -7887,11 +8148,16 @@ def update_status(request_id: str = "") -> str:
     status/reconciliation wrapper over the shared authority. Gate: settings.
 
     request_id — empty returns the latest recorded attempt; an explicit id that does not match the most
-    recent attempt refuses clearly (only the latest is retained). It lazily reconciles a scheduled
-    restart: once the running process's version matches the applied update the state becomes
-    `restarted`; a genuine mismatch becomes a named non-success state (never a silent success). Status
-    reads never fetch, pull, restart, or mutate the repository. Same-request polling is idempotent.
-    Returns JSON: {ok, reason_code, record?}."""
+    recent attempt refuses clearly (only the latest is retained). States: `restart_scheduled` →
+    `restarted` once the running process's version matches the applied update; root's own verdict
+    (`refused`, `failed`, …) for a refused apply; `pending` while no outcome for this request exists
+    (never a success), `applied_restart_required` when root completed it after apply stopped waiting
+    (no restart was scheduled; restart the service), `withdrawn` when the request was never picked up;
+    `head_mismatch` for a
+    genuine mismatch. If the status record itself could not be written, root's outcome for that request
+    is reported instead (record.source = "privileged_outcome"). old_head/old_version are what ran
+    before the update, or null when unknown. Status reads never fetch, pull, restart, or mutate the
+    repository. Same-request polling is idempotent. Returns JSON: {ok, reason_code, record?}."""
     import json as _json
     from corpusfm.server import update_service
     s = update_service.status(request_id or "")
@@ -7901,3 +8167,316 @@ def update_status(request_id: str = "") -> str:
         "message": s.message,
         "record": s.record,
     }, indent=2)
+
+
+# ── Work (packet 1471) ─────────────────────────────────────────────────────────
+# The connected CORPUSfm user's Work actions through the shared Work service. Result shapes and the
+# outcome vocabulary (done / refused / failed / unavailable / unknown) live in corpusfm/mcp/work_tools.
+
+def _work(fn, *, mutation: bool = False, inspect=None) -> str:
+    from corpusfm.mcp import work_tools as WT
+    try:
+        actor = _work_actor()
+    except WT.Refused as exc:
+        return WT.dumps({"ok": False, "outcome": "refused", "error": str(exc)})
+    be = get_backend()
+    return WT.run(lambda: fn(be, actor), mutation=mutation,
+                  inspect=(lambda: inspect(be, actor)) if inspect else None)
+
+
+def _work_runner(actor):
+    """The comparison runner for a check-in this user moves on: their own saved palettes."""
+    from corpusfm.server.work.continuation import owner_runner
+    return owner_runner(actor.id)
+
+
+@mcp.tool()
+def work_list(query: str = "", owner: str = "me", status: str = "", page: int = 1,
+              per_page: int = 25, offset: int = None) -> str:
+    """List or search Work. Read-only. Gate: library_mcp.
+
+    owner: "me" (default — the connected user), "all", or one owner's user id (from a result's `owner`).
+    status: "open", "closed" or "" for both. query: searches Scope, Goal, file names, saved changed-object
+    names and explanation text; a `diff` hit is an observed change, an `explanation` hit is the owner's
+    account of it. Paged (per_page ≤ 50): a result returns `total`, `offset`, `next_offset` and
+    `items_withheld` (and `page` for a page-number call), and may hold fewer items than asked
+    (`page_reduced`) to stay a whole, parseable result — continue with offset=next_offset (offset, when
+    given, overrides page). A shortened object list carries `objects_withheld` and, in
+    `list_read_full`, the work_read_list call that reads it whole. Long text is an
+    EXCERPT labelled in `excerpts` with its full length — read the whole text with work_read_text.
+    Returns JSON."""
+    from corpusfm.mcp import work_tools as WT
+    return _work(lambda be, a: WT.list_work(be, a, query, owner, status, page, per_page, offset))
+
+
+@mcp.tool()
+def work_get(checkout_id: str, waypoint_offset: int = 0, waypoint_limit: int = 10) -> str:
+    """One checkout: Scope/Goal (an excerpt labelled in `excerpts` when long — work_read_text reads it
+    whole), fixed tracks with each track's current artifact and known Job, computed
+    source availability, the pending check-in's state, any unfinished deletion, and waypoints NEWEST
+    FIRST (paged, ≤ 25) with their saved Diff summaries and up to 3 explanation previews each (with
+    `explanations_total` / `explanations_withheld`; read the rest with work_get_diff using the
+    explanation's `diff_id`, and any one's complete text with work_read_text). Read-only — never starts a Job
+    or publishes a waypoint. Any Library user may read anyone's checkout; `can_change` says whether the
+    connected user may change it. Gate: library_mcp. Returns JSON."""
+    from corpusfm.mcp import work_tools as WT
+    return _work(lambda be, a: WT.get_work(be, a, checkout_id, waypoint_offset, waypoint_limit))
+
+
+@mcp.tool()
+def work_get_checkin(checkout_id: str, checkin_id: str) -> str:
+    """One check-in's lifecycle. Read-only. `state` is: waiting (on its exact Job runs — the server
+    continues by itself when they land), ready (advance to compare), blocked (a comparison input left
+    the catalog), comparing, failed (with the Queue or comparison reason, for the user to examine), or
+    complete (the waypoint is published; `waypoint_id` and per-track `diff_ids`). A cancelled check-in
+    reads as not found. Gate: library_mcp. Returns JSON."""
+    from corpusfm.server.work import service as W
+    return _work(lambda be, a: W.checkin_state(be, checkout_id, checkin_id))
+
+
+@mcp.tool()
+def work_get_diff(checkout_id: str, diff_id: str, bucket: str = "", name: str = "",
+                  offset: int = 0, limit: int = 50, explanation_id: str = "",
+                  explanation_offset: int = 0, explanation_limit: int = 5, entry_offset: int = 0,
+                  entry_revision: str = "") -> str:
+    """One SAVED Diff, read from storage exactly as recorded at check-in (never recomputed): its
+    counts, a page of changed objects (filter by bucket added/removed/changed/unaligned and/or a name
+    substring; limit ≤ 200), a page of its explanations (explanation_offset / explanation_limit ≤ 5,
+    long text is an excerpt labelled in `excerpts`, with `explanations_total` / `explanations_withheld`),
+    and `saved_page` — the path of the saved Diff page for a person to open. Object `key`s are what
+    explanations select. Pass explanation_id for that one explanation (`explanation`; its selected
+    objects are listed up to 200, with `objects_total`); its complete text is read with work_read_text.
+    Object paging: continue with offset=`next_offset`. An object too large for one result comes back in
+    pieces as `object_part` {index, key, encoding: "json", length, offset, returned, text, revision,
+    complete} with no whole `objects`: call again with the same offset, entry_offset=`next_entry_offset`
+    and entry_revision=the part's `revision` until it is complete (a changed object is refused); joining
+    the pieces' `text` and parsing it as JSON gives the object exactly. Gate: library_mcp. Returns JSON."""
+    from corpusfm.mcp import work_tools as WT
+    return _work(lambda be, a: WT.get_diff(be, checkout_id, diff_id, bucket, name, offset, limit,
+                                           explanation_id, explanation_offset, explanation_limit,
+                                           entry_offset, entry_revision))
+
+
+@mcp.tool()
+def work_read_text(checkout_id: str, field: str, explanation_id: str = "", offset: int = 0,
+                   limit: int = 24000, revision: str = "") -> str:
+    """The COMPLETE saved text of a checkout's Scope or Goal, or of one explanation, in pages. Read-only.
+    field: "scope", "goals" or "explanation" (with explanation_id). Offsets and lengths count Unicode
+    code points; a page returns `text`, `returned`, `length`, `next_offset` and `complete`, and holds at
+    most `limit` (≤ 24000) code points — fewer when needed to stay a whole, parseable result. Pass the
+    first page's `revision` with every later page: if the text changed in between, the read is refused
+    instead of mixing two versions — start again from offset 0. Concatenating the pages in order gives
+    exactly the saved text. Gate: library_mcp. Returns JSON."""
+    from corpusfm.mcp import work_tools as WT
+    return _work(lambda be, a: WT.read_text(be, checkout_id, field, explanation_id, offset, limit,
+                                            revision))
+
+
+@mcp.tool()
+def work_read_list(checkout_id: str, list: str, explanation_id: str = "", diff_id: str = "",
+                   query: str = "", offset: int = 0, limit: int = 200, revision: str = "",
+                   entry_offset: int = 0) -> str:
+    """The COMPLETE stored list behind a shortened one, in pages. Read-only. Wherever a Work result
+    shortens a list it says so with `objects_total` / `objects_withheld` and gives these arguments in
+    `list_read_full`. list: "explanation_objects" (with explanation_id — every selected object's `key`
+    and `name`) or "matched_objects" (with diff_id and the search query — every changed-object name in
+    that saved Diff the query matched). A page holds whole entries only (≤ limit ≤ 200, fewer when
+    needed to stay a parseable result) with `total`, `next_offset`, `withheld` and `complete`. Pass the
+    first page's `revision` on later pages; a list that changed in between is refused — start again.
+    An entry too large for one result comes back in pieces as `entry_part` {index, key, encoding:
+    "json", length, offset, returned, text, revision, complete} with no whole `entries`: call again with
+    the same offset and entry_offset=`next_entry_offset` until the part is complete; joining the pieces'
+    `text` and parsing it as JSON gives the entry exactly. Always continue with offset=`next_offset` and
+    entry_offset=`next_entry_offset` (0 when null); `complete` is true only after the last entry is fully
+    read. Gate: library_mcp. Returns JSON."""
+    from corpusfm.mcp import work_tools as WT
+    return _work(lambda be, a: WT.read_list(be, checkout_id, list, explanation_id, diff_id, query,
+                                            offset, limit, revision, entry_offset))
+
+
+@mcp.tool()
+def work_preview_checkout(artifact_uuids: list[str]) -> str:
+    """What a checkout of these catalog artifacts would hold — one fixed track per artifact — and any
+    Job pruning notices. Every artifact must be a comparable schema artifact. Writes nothing.
+    Gate: library_mcp. Returns JSON."""
+    from corpusfm.server.work import service as W
+    return _work(lambda be, a: W.preview_checkout(be, list(artifact_uuids or [])))
+
+
+@mcp.tool()
+def work_create_checkout(artifact_uuids: list[str], scope: str = "", goals: str = "") -> str:
+    """Create a checkout OWNED BY THE CONNECTED USER from existing catalog artifacts (one fixed track
+    each), with Scope and Goal. Not idempotent: each successful call creates a new checkout. If the
+    result never arrives, its outcome is unknown — call work_list(owner="me") and look for it before
+    calling again. An unexpected error returns outcome "unknown" with an inspection of matching
+    checkouts. Gate: library_mcp. Returns JSON with `checkout_id`."""
+    from corpusfm.mcp import work_tools as WT
+    from corpusfm.server.work import service as W
+    from corpusfm.server.work import store as S
+    since = S.now()
+
+    def go(be, a):
+        out = W.create_checkout(be, a, list(artifact_uuids or []), scope, goals)
+        return {"checkout_id": out["checkout"]["id"], "status": "open", "notices": out["notices"],
+                "lost_response": WT.LOST_RESPONSE}
+    return _work(go, mutation=True,
+                 inspect=lambda be, a: WT.inspect_created(be, a, list(artifact_uuids or []), since))
+
+
+@mcp.tool()
+def work_update_checkout(checkout_id: str, scope: str = None, goals: str = None,
+                         status: str = None) -> str:
+    """Owner only. Edit Scope/Goal while the checkout is Open; status "closed" makes it read-only
+    history (refused while a check-in or deletion is unfinished); status "open" reopens it. Omitted
+    fields are unchanged. Gate: library_mcp. Returns JSON with the resulting status."""
+    from corpusfm.server.work import service as W
+
+    def go(be, a):
+        co = W.update_checkout(be, checkout_id, a, scope=scope, goals=goals, status=status)
+        return {"checkout_id": checkout_id, "status": "closed" if co["Status"] == "complete" else co["Status"]}
+    return _work(go, mutation=True)
+
+
+@mcp.tool()
+def work_start_checkin(checkout_id: str, choices: dict) -> str:
+    """Owner only, Open checkout. Start a check-in that accounts for EVERY fixed track exactly once —
+    `choices` maps each track_id (from work_get) to {"mode": "job"} (run that track's own known Job;
+    needs Automation), {"mode": "artifact", "artifact_uuid": "<catalog uuid>"} or {"mode": "carry"}.
+
+    Returns the check-in id and its CURRENT state — not a waypoint. The waypoint is published when the
+    track artifacts are available and the saved comparison is recorded; the server does that by itself
+    when a Job run lands, with no client connected. Follow it with work_get_checkin. A refused start
+    changed nothing. Not idempotent: if the result never arrives, read work_get / work_get_checkin
+    before starting again (a second start is refused while one is unfinished). Gate: library_mcp.
+    Returns JSON."""
+    from corpusfm.mcp import work_tools as WT
+    from corpusfm.server.work import service as W
+
+    def go(be, a):
+        ck = W.start_checkin(be, checkout_id, a, dict(choices or {}))
+        advance_error = ""
+        try:
+            W.advance(be, checkout_id, ck["id"], a, runner=_work_runner(a))
+        except Exception as exc:
+            advance_error = str(exc) or type(exc).__name__
+        out = {"checkin_id": ck["id"], **W.checkin_state(be, checkout_id, ck["id"]),
+               "lost_response": WT.LOST_RESPONSE}
+        if advance_error:
+            out["advance_error"] = (f"The check-in was started, but could not be moved on yet: "
+                                    f"{advance_error}. The server retries when its artifacts land.")
+        return out
+    return _work(go, mutation=True, inspect=lambda be, a: WT.inspect_checkin(be, checkout_id))
+
+
+@mcp.tool()
+def work_advance_checkin(checkout_id: str, checkin_id: str) -> str:
+    """Owner only. Move an unfinished check-in on now: record landed Job results and, when every
+    artifact is available, start the saved comparison (this is also how a FAILED comparison is retried).
+    Usually unnecessary — the server continues a check-in when its Job runs land. A failed Job run is
+    retried from the Queue, not here. Gate: library_mcp. Returns JSON with the resulting state."""
+    from corpusfm.server.work import service as W
+
+    def go(be, a):
+        W.advance(be, checkout_id, checkin_id, a, runner=_work_runner(a))
+        return W.checkin_state(be, checkout_id, checkin_id)
+    return _work(go, mutation=True)
+
+
+@mcp.tool()
+def work_cancel_checkin(checkout_id: str, checkin_id: str) -> str:
+    """Owner only. Discard an unfinished check-in. Jobs it started keep running and their artifacts
+    stay in the catalog. A completed check-in is a waypoint: delete it with work_delete_waypoint.
+    Gate: library_mcp. Returns JSON."""
+    from corpusfm.server.work import service as W
+
+    def go(be, a):
+        W.cancel_checkin(be, checkout_id, checkin_id, a)
+        return {"cancelled": checkin_id}
+    return _work(go, mutation=True)
+
+
+@mcp.tool()
+def work_add_explanation(checkout_id: str, diff_id: str, object_keys: list[str], text: str) -> str:
+    """Owner only, Open checkout. Save an explanation — the user's account of a change — against whole
+    objects of ONE saved Diff (`key`s from work_get_diff). Your reasoning is not evidence of a change
+    until it is saved here against the captured Diff. Editing explanations never reopens or delays a
+    published waypoint. Gate: library_mcp. Returns JSON with `explanation_id`."""
+    from corpusfm.server.work import service as W
+
+    def go(be, a):
+        e = W.add_explanation(be, checkout_id, diff_id, a, list(object_keys or []), text)
+        return {"explanation_id": e["id"], "diff_id": diff_id}
+    return _work(go, mutation=True)
+
+
+@mcp.tool()
+def work_edit_explanation(checkout_id: str, explanation_id: str, text: str = None,
+                          object_keys: list[str] = None) -> str:
+    """Owner only, Open checkout. Replace an explanation's text and/or its selected objects (keys of
+    the same saved Diff). Omitted fields are unchanged; empty text is refused (delete instead).
+    Gate: library_mcp. Returns JSON."""
+    from corpusfm.server.work import service as W
+
+    def go(be, a):
+        W.edit_explanation(be, checkout_id, explanation_id, a, text=text, keys=object_keys)
+        return {"explanation_id": explanation_id}
+    return _work(go, mutation=True)
+
+
+@mcp.tool()
+def work_delete_explanation(checkout_id: str, explanation_id: str) -> str:
+    """Owner only, Open checkout. Delete one explanation; the saved Diff is untouched.
+    Gate: library_mcp. Returns JSON."""
+    from corpusfm.server.work import service as W
+
+    def go(be, a):
+        W.delete_explanation(be, checkout_id, explanation_id, a)
+        return {"deleted_explanation": explanation_id}
+    return _work(go, mutation=True)
+
+
+@mcp.tool()
+def work_preview_deletion(checkout_id: str, waypoint_id: str = "") -> str:
+    """Owner only. Exactly what a deletion would remove NOW, under the same refusals, writing nothing.
+    With waypoint_id: that waypoint AND EVERY LATER ONE, with their saved Diffs and explanations
+    (earlier waypoints stay). Without: the whole checkout — opening record, tracks, every waypoint,
+    saved Diff and explanation. Artifacts and Job runs are never touched. `finishes_interrupted` says
+    it would finish a deletion that was interrupted. Show these counts to the user, then pass the
+    returned `confirmation` to the delete tool: it identifies exactly these records, so if any
+    waypoint, saved Diff or explanation is added, removed or replaced before the delete, the delete is
+    refused with nothing deleted and must be previewed again. Gate: library_mcp. Returns JSON."""
+    from corpusfm.server.work import service as W
+
+    def go(be, a):
+        if waypoint_id:
+            return W.preview_waypoint_deletion(be, checkout_id, waypoint_id, a)
+        return W.preview_checkout_deletion(be, checkout_id, a)
+    return _work(go)
+
+
+@mcp.tool()
+def work_delete_waypoint(checkout_id: str, waypoint_id: str, confirmation: str = "") -> str:
+    """Owner only, Open checkout. Delete this waypoint AND EVERY LATER ONE with their saved Diffs and
+    explanations; earlier history, artifacts and Job runs stay. `confirmation` must be the value
+    work_preview_deletion(checkout_id, waypoint_id) returned — if any record in that set was added,
+    removed or replaced since, it is refused, nothing is deleted, and you must preview again. Finishing
+    an interrupted deletion (preview says `finishes_interrupted`) carries out the deletion already
+    confirmed and needs no new confirmation. Gate: library_mcp. Returns JSON with what was deleted."""
+    from corpusfm.server.work import service as W
+    return _work(lambda be, a: W.delete_waypoint(be, checkout_id, waypoint_id, a,
+                                                 confirmation=confirmation or ""), mutation=True)
+
+
+@mcp.tool()
+def work_delete_checkout(checkout_id: str, confirmation: str = "") -> str:
+    """Owner only, Open checkout. Delete the WHOLE checkout's Work history: opening record, tracks,
+    every waypoint, saved Diff and explanation. Artifacts and Job runs stay. `confirmation` must be the
+    value work_preview_deletion(checkout_id) returned — if any record was added, removed or replaced
+    since, it is refused, nothing is deleted, and you must preview again. Calling it again finishes an
+    interrupted deletion without a new confirmation. Gate: library_mcp. Returns JSON."""
+    from corpusfm.server.work import service as W
+
+    def go(be, a):
+        out = W.delete_checkout(be, checkout_id, a, confirmation=confirmation or "")
+        return {"checkout_id": checkout_id, **out}
+    return _work(go, mutation=True)

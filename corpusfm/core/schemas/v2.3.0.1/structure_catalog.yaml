@@ -1,0 +1,22 @@
+# FM internal structure catalog — DELTA for FMSaveAsXML v2.3.0.1 (FileMaker Pro 26.1.1).
+#
+# `inherits: 2.3.0.0` deep-merges these entries onto the v2.3.0.0 catalog. Packet 1478-01: the two
+# steps below were measured in a real 26.1.1 export (PTLaunchPad, script SampleScriptSteps) and are
+# registered HERE ONLY — an older schema that carried either id would still report it as a gap.
+# param_types are the observed <Parameter type="..."> values, in order.
+inherits: "2.3.0.0"
+schema_version: "2.3.0.1"
+
+script_steps:
+  249:
+    name: "Replace Field Contents by Name"
+    # With dialog · Specify target field · the computed field name · the replace mode <List>
+    param_types: [Boolean, Boolean, Calculation, replace]
+    block_role: null
+    fm_version_first_seen: "26.1.1"
+  250:
+    name: "Set Variable by Name"
+    # One Variable parameter carrying <value>, <Name> and <repetition>, each a calculation.
+    param_types: [Variable]
+    block_role: null
+    fm_version_first_seen: "26.1.1"

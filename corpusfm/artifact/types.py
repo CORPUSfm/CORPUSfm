@@ -289,6 +289,13 @@ class CompletenessProfile:
     # and a clip declares nothing — the FM2025/FM2026 envelopes are byte-identical. Keeping an inference
     # out of a declared-value field is the point: fm_tag() parses fm_version as a dotted version.
     clip_inferred_fm_form: str = ""
+    # Packet 1476 — the ceiling is a notice, not a gate. Non-empty only when the source schema is
+    # newer than the validated ceiling: {source_schema, mapping_schema, validated_ceiling, notice}.
+    # Persisted so the artifact never silently reads as fully supported.
+    schema_compatibility: dict = field(default_factory=dict)
+    # Packet 1476 — surfaces present in the source that are retained only in raw XML (not rendered,
+    # searched or diffed). A bounded capability statement, NOT a gap count: it never feeds the badge.
+    projection_limits: list = field(default_factory=list)        # list[str]
 
     def analysis_incomplete(self) -> bool:
         """True when a forward-compat analyzer crashed — the gap lists cannot be trusted as clean."""
@@ -339,6 +346,8 @@ class CompletenessProfile:
             "clip_gaps": self.clip_gaps,
             "clip_elements_checked_ids": self.clip_elements_checked_ids,
             "clip_inferred_fm_form": self.clip_inferred_fm_form,
+            "schema_compatibility": self.schema_compatibility,
+            "projection_limits": self.projection_limits,
         }
 
     @classmethod
@@ -359,6 +368,8 @@ class CompletenessProfile:
             clip_gaps=d.get("clip_gaps", []),
             clip_elements_checked_ids=d.get("clip_elements_checked_ids", []),
             clip_inferred_fm_form=d.get("clip_inferred_fm_form", ""),
+            schema_compatibility=dict(d.get("schema_compatibility") or {}),
+            projection_limits=list(d.get("projection_limits") or []),
         )
 
 

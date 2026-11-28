@@ -28,7 +28,7 @@ def add_parser(subparsers) -> None:
     p.add_argument("--no-hidden", action="store_true",
                    help="Disable hidden character marking in rendered output")
     p.add_argument("--name-map", default=None, metavar="JSON",
-                   help="An add-on's names as a JSON object of key → name (the retained name map, as "
+                   help="An add-on's names as a JSON object of key -> name (the retained name map, as "
                         "downloaded). A .fmaddon package supplies its own. Without one an add-on "
                         "exports under its identifiers.")
     p.add_argument("--label", default=None,
@@ -61,7 +61,7 @@ def run(args: argparse.Namespace) -> int:
             import json
             supplied = json.loads(Path(args.name_map).read_text(encoding="utf-8"))
             if not isinstance(supplied, dict):
-                raise ValueError("--name-map must be a JSON object of key → name")
+                raise ValueError("--name-map must be a JSON object of key -> name")
             name_map = {str(k): str(v) for k, v in supplied.items()}
     except Exception as exc:
         print(f"Read error: {exc}", file=sys.stderr)

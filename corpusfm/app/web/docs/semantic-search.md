@@ -19,6 +19,12 @@ object's own rendered text, so semantic search works the moment an artifact is i
 [the catalog](/docs/artifacts-catalog)); when you also have summaries, they add an extra
 searchable layer on top of the raw index, but they are never required for search.
 
+**All of an object's text is searchable.** A long object — a script, a layout with long chart or icon
+formulas, a large calculation — is indexed in bounded parts, so words at its very end are found as
+readily as words at its start. It is still one result, ranked by its best-matching part. An index built
+by an earlier CORPUSfm covered only the first part of each object; Settings shows *a schema rebuild is
+pending* until you **Reindex** your artifacts.
+
 ## Turning it on
 
 Semantic search is optional and needs an **embedding model**. Configure one in
@@ -58,6 +64,11 @@ full [Ollama setup guide](/docs/ollama).
 
 ## Indexing artifacts
 
+Indexing can use substantial disk space, especially for large artifacts or batches. The search index
+stores text and embeddings separately from the source artifacts, and disk use can grow while a batch
+runs. Check free space on the drive that holds the search index before starting a large indexing or
+re-indexing batch, and monitor it as the queue runs.
+
 - On the **Import** pop-over, tick **Add to search index** to make new imports searchable
   immediately — no summaries needed.
 - In the catalog, the Action space (over a selection) and each artifact's pop-over offer
@@ -66,7 +77,7 @@ full [Ollama setup guide](/docs/ollama).
   **detail pop-over** (next to Reindex, confirm-gated). It removes just that artifact's entries —
   each artifact (each version) is indexed **independently**, keyed by its own record, so de-indexing
   or reindexing one snapshot never touches another. **Settings → Storage → Semantic index** keeps only
-  the vector count and the whole-index **Reset**.
+  the vector count, the index's size on disk, and the whole-index **Reset**.
 - [Jobs](/docs/jobs) can index each pull automatically; each snapshot is its own index entry, so you
   index (and de-index) whichever versions you want and search them independently.
 
@@ -88,9 +99,14 @@ separate from your FileMaker schema data. Clearing one never clears the other. T
 both handled by **Settings → Storage → Reset semantic index**:
 
 1. **Orphans after a data wipe.** If the schema data store is cleared out of band, the index
-   doesn't know — its entries linger, pointing at artifacts that no longer exist. (Deleting an
-   artifact from within CORPUSfm *does* clean up its index entries; a raw external wipe does
-   not.) **Reset** brings the two back in sync.
+   doesn't know at first — its entries linger, pointing at artifacts that no longer exist.
+   (Deleting an artifact from within CORPUSfm cleans up its index entries straight away.) A
+   background cleanup runs **every six hours** while CORPUSfm is running — the first pass six hours
+   after it starts — and removes entries for artifacts the storage database confirms it no longer
+   holds, along with leftovers from an interrupted indexing run. It removes nothing it cannot prove
+   is unused, and it skips its turn while CORPUSfm is paused or while import, re-ingest, summary or
+   indexing work is queued or running. It reports only in the server log. **Reset** brings the two
+   back in sync immediately.
 2. **Changing the embedding model.** The index bakes in the **dimension** of whatever embedder
    built it, and it tracks that dimension — not the model's identity. Switch to a model with a
    *different* dimension and writes fail outright (CORPUSfm detects this and rebuilds

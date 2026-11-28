@@ -48,6 +48,8 @@ class CompareResult:
     # Apart from `sections`: patch building and verification walk those, and a note can't be patched.
     graph_notes: SectionResult = field(default_factory=lambda: SectionResult(label="Relationship Graph Notes"))
     graph_notes_incomplete: "str | None" = None   # why they could not be compared; not a "no differences"
+    # {section: why it was not compared} — e.g. File Settings when one side predates their capture.
+    section_coverage: dict = field(default_factory=dict)
 
     @property
     def total_real(self) -> int:
@@ -129,6 +131,7 @@ def serialize_compare_result(cr: "CompareResult") -> dict:
         "options":  _sr(cr.options),
         "graph_notes": _sr(cr.graph_notes),
         "graph_notes_incomplete": cr.graph_notes_incomplete,
+        "section_coverage": dict(cr.section_coverage),
     }
 
 
@@ -148,6 +151,7 @@ def deserialize_compare_result(data: dict) -> "CompareResult":
         options=_sr(data["options"]),
         graph_notes=_sr(data["graph_notes"]) if "graph_notes" in data else SectionResult(label="Relationship Graph Notes"),
         graph_notes_incomplete=data.get("graph_notes_incomplete"),
+        section_coverage=dict(data.get("section_coverage") or {}),
     )
 
 
@@ -170,9 +174,14 @@ def compare_artifacts(art_a: "object", art_b: "object") -> CompareResult:
     """
     _FIELDS_SECTION = "FieldsForTables"
 
+    from corpusfm.core.compare_body import compare_body, context_for
+    from corpusfm.core import file_settings as _fs
+    ctx = {id(art_a): context_for(art_a), id(art_b): context_for(art_b)}
+
     def _section_names(art, section: str) -> dict:
+        # Source-derived on both sides where the projection depends on the renderer (packet 1478).
         return {
-            item.name: item.rendered_text or ""
+            item.name: compare_body(item, ctx[id(art)])
             for item in art.items.values()
             if item.section == section
         }
@@ -197,9 +206,18 @@ def compare_artifacts(art_a: "object", art_b: "object") -> CompareResult:
         | {item.section for item in art_b.items.values()}
     )
     sections: dict = {}
+    coverage: dict = {}
+    fs_note = _fs.coverage_note(art_a, art_b)
+    if fs_note:
+        coverage[_fs.SECTION] = fs_note
     for key in all_sections:
         if key == _FIELDS_SECTION:
             continue  # handled via cr.fields
+        if key in coverage:
+            continue  # one side never captured it: unknown, not added/removed
+        if key == _ASSET_SECTION:
+            sections[key] = _asset_section_result(art_a, art_b)
+            continue
         a = _section_names(art_a, key)
         b = _section_names(art_b, key)
         sections[key] = compare_dicts(a, b, key)
@@ -221,7 +239,42 @@ def compare_artifacts(art_a: "object", art_b: "object") -> CompareResult:
         options=SectionResult(label="Value List Options"),
         graph_notes=notes,
         graph_notes_incomplete=incomplete,
+        section_coverage=coverage,
     )
+
+
+def _asset_section_result(art_a, art_b) -> SectionResult:
+    """Asset Catalog in the legacy name-list contract (MCP compare, patch build/verify), on the SAME
+    rule as the human Diff: assets pair only by their nested LibraryReference id — never by key,
+    never by item id. Labels are id-addressed (`Asset ID 7`). An asset that cannot pair (its id is
+    shared on a side, or it has none) is still listed once, on its own side, under a label that says
+    it is not aligned — it is not claimed added or removed as an object."""
+    from corpusfm.core.assets import compare_text
+    buckets: dict = {}
+    unaligned_a: list = []
+    unaligned_b: list = []
+    for side, art in ((0, art_a), (1, art_b)):
+        for item in art.items.values():
+            if item.section != _ASSET_SECTION:
+                continue
+            aid, _why = _asset_id(item)
+            if not aid:
+                (unaligned_a, unaligned_b)[side].append(
+                    f"Asset without ID [{item.item_id}] — not aligned")
+                continue
+            buckets.setdefault(aid, ([], []))[side].append(item)
+    added, removed, changed = list(unaligned_b), list(unaligned_a), []
+    for aid, (la, lb) in buckets.items():
+        if len(la) == 1 and len(lb) == 1:
+            if compare_text(la[0]) != compare_text(lb[0]):
+                changed.append(f"Asset ID {aid}")
+        elif len(la) <= 1 and len(lb) <= 1:
+            (removed if la else added).append(f"Asset ID {aid}")
+        else:
+            removed.extend(f"Asset ID {aid} [{i.item_id}] — not aligned, ID shared" for i in la)
+            added.extend(f"Asset ID {aid} [{i.item_id}] — not aligned, ID shared" for i in lb)
+    return SectionResult(label=_ASSET_SECTION, added=sorted(added), removed=sorted(removed),
+                         changed=sorted(changed))
 
 
 def compare_all(result_a: ParseResult, result_b: ParseResult) -> CompareResult:
@@ -332,6 +385,8 @@ def item_serial_id(item) -> "tuple[str, str]":
     owner identity (ID kind only — never the UUID, item_id or name). Disagreeing evidence is
     unresolved, not guessed."""
     from corpusfm.core.identity import ID_KIND, owner_identities
+    if item.section == _ASSET_SECTION:
+        return _asset_id(item)
     found = set()
     attr = str((item.attributes or {}).get("id") or "").strip()
     if attr:
@@ -392,10 +447,34 @@ def _id_named_sections(art) -> frozenset:
     return frozenset(c["key"] for c in cfg.get("catalogs", []) if c.get("name_attr") == "id")
 
 
+_ASSET_SECTION = "LibraryCatalog"
+_FILE_SETTINGS_SECTION = "FileSettings"
+
+
+def _asset_id(item) -> "tuple[str, str]":
+    """An Asset Catalog item's id is its nested LibraryReference id — the only key assets align
+    on, in EVERY mode. The key is the exported reference key, which FileMaker repeats across assets
+    whose streams differ, so it is never a fallback; the `__N`-suffixed item id is an ingestion
+    artifact, never a key."""
+    from corpusfm.core.assets import asset_identity_from_xml
+    xml = item.xml_sources[0].xml if getattr(item, "xml_sources", None) else ""
+    aid, _key = asset_identity_from_xml(xml)
+    return (aid, "") if aid else ("", "no LibraryReference id in the stored asset")
+
+
 def _alignment_key(item, mode: str, table_ids: dict,
                    unnamed: frozenset = frozenset()) -> "tuple[Optional[tuple], str]":
     kind = item_kind(item)
     sec = item.section
+    if sec == _FILE_SETTINGS_SECTION:
+        # A file setting is identified by its tag in every mode — it has no id and no name of its
+        # own, and one item holds every same-tag fragment, so the key is unique per side.
+        from corpusfm.core.file_settings import setting_tag
+        tag = setting_tag(item)
+        return ((sec, "setting", tag), "") if tag else (None, "no setting tag in the stored item")
+    if sec == _ASSET_SECTION:
+        aid, why = _asset_id(item)
+        return ((sec, "asset", aid), "") if aid else (None, why)
     if sec == _FIELDS_SECTION and kind == "object":
         table, fname = field_context(item)
         if mode == ALIGN_NAME:
@@ -460,7 +539,7 @@ def align_artifacts(art_a, art_b, mode: str = ALIGN_ID) -> "list[AlignedEntry]":
                 entries.append(AlignedEntry(sec, ONLY_B, b=lb[0], key=key))
         else:
             why = (f"{len(la)} in A and {len(lb)} in B share this "
-                   + ("name" if mode == ALIGN_NAME else "ID"))
+                   + ("name" if mode == ALIGN_NAME and sec != _ASSET_SECTION else "ID"))
             entries.extend(AlignedEntry(sec, AMBIGUOUS, a=i, key=key, reason=why) for i in la)
             entries.extend(AlignedEntry(sec, AMBIGUOUS, b=i, key=key, reason=why) for i in lb)
     entries.sort(key=lambda e: (e.section, (e.item.name or "").lower(), e.item.name or "",

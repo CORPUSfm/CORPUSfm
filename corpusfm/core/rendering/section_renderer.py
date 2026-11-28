@@ -47,7 +47,26 @@ from dataclasses import dataclass, field
 #  13 — add-on relationship predicate/sort fields resolve by exact name-map key, so a key the text
 #       pass cannot tokenise (space / non-ASCII occurrence name) is named too. Add-on only; identical
 #       output wherever the text pass already resolved it. RelationshipCatalog.
-RENDER_VERSION = 13
+#  14 — chart calculations exported by FileMaker 26.1.1+ render under a labelled "Chart configuration"
+#       block, and a table-view column stays TableViewField whatever control type the exporter
+#       declares (packet 1476). Identical output for every export before 26.1.1. LayoutCatalog.
+#  15 — a field's non-blank Annotation and any non-default DisplayNames (enabled state + the complete
+#       display-name calculation) render under their own labels (packet 1478-10). Identical output
+#       for a field with an empty annotation and default disabled display names. FieldsForTables.
+#  16 — a layout's object block keeps every unique binding/action line (was the first 20) and every
+#       object/target name in full (was cut at 60 characters), including chart and calculated-icon
+#       object names (packet 1478). Identical output for a layout with ≤20 such lines and short names.
+#       LayoutCatalog.
+#  17 — a LibraryCatalog asset renders its id, key, type, decoded file name, pixel size, DPI and a
+#       SHA-256 of every stream (name, encoding, declared size, encoded text) plus a content digest,
+#       under a "<file name> (ID n)" label (packet 1478 Asset Catalog). Was key/version/type only, so
+#       a changed payload was invisible. LibraryCatalog.
+#  18 — packet 1478 XML coverage: a CustomMenu renders its install condition, base menu, modes and
+#       comment and, per item, its install condition (full formula), shortcut and overrides; a Theme
+#       renders every attribute, its metadata (named styles), CSS digest and every style rule with
+#       every declaration (preview image as size + SHA-256 only); ingestion captures the file-level
+#       Metadata settings as FileSettings items. CustomMenuCatalog, ThemeCatalog, FileSettings.
+RENDER_VERSION = 18
 
 @dataclass
 class RenderedItem:
@@ -428,59 +447,149 @@ def render_table_occurrence(name: str, xml_str: str, **_) -> RenderedItem:
     return RenderedItem(name=name, summary=summary, body=body, xml_str=xml_str)
 
 
-def _extract_css_classes(css_text: str) -> list[tuple[str, str]]:
-    """Return [(class_name, hex_bg_or_empty)] for all :normal .self rules in theme CSS."""
-    results = []
-    for m in _re.finditer(r'([A-Za-z][A-Za-z0-9_-]*):normal\s+\.self\s*\{([^}]+)\}', css_text):
-        cls = m.group(1)
-        rule = m.group(2)
-        bg = ""
-        bg_m = _re.search(r'background-color\s*:\s*rgba\(\s*([\d.]+)%\s*,\s*([\d.]+)%\s*,\s*([\d.]+)%\s*,\s*([\d.]+)\s*\)', rule)
-        if bg_m:
-            r = round(float(bg_m.group(1)) * 255 / 100)
-            g = round(float(bg_m.group(2)) * 255 / 100)
-            b = round(float(bg_m.group(3)) * 255 / 100)
-            a = float(bg_m.group(4))
-            if a >= 0.05:
-                bg = f"#{r:02x}{g:02x}{b:02x}"
-        results.append((cls, bg))
-    return results
+def _css_split_declarations(block: str) -> list[str]:
+    """Split a rule body on ';' outside parentheses and quotes (a url()/data value may hold ';')."""
+    out, buf, depth, quote = [], [], 0, ""
+    for ch in block:
+        if quote:
+            buf.append(ch)
+            if ch == quote:
+                quote = ""
+            continue
+        if ch in "\"'":
+            quote = ch
+        elif ch == "(":
+            depth += 1
+        elif ch == ")" and depth:
+            depth -= 1
+        elif ch == ";" and depth == 0:
+            out.append("".join(buf).strip())
+            buf = []
+            continue
+        buf.append(ch)
+    tail = "".join(buf).strip()
+    if tail:
+        out.append(tail)
+    return [d for d in out if d]
+
+
+_CSS_COMMENT_RE = _re.compile(r"/\*(.*?)\*/", _re.S)
+_CSS_RULE_RE = _re.compile(r"([^{}]*)\{([^{}]*)\}")
+_FM_STYLE_RE = _re.compile(r"FM-[0-9A-Fa-f-]{36}")
+
+
+def theme_css_lines(css: str, style_names: "dict | None" = None) -> list[str]:
+    """Every rule and every declaration of a theme's CSS, in source order — complete and readable.
+
+    A comment becomes a heading; anything outside a rule that is not whitespace is kept verbatim
+    under "Unparsed CSS" so no retained style text is silently dropped. Values are style text and
+    are kept whole."""
+    style_names = style_names or {}
+    out: list[str] = []
+    pos = 0
+    unparsed: list[str] = []
+    text = css or ""
+    for m in _CSS_RULE_RE.finditer(text):
+        lead = text[pos:m.start()]
+        pos = m.end()
+        for c in _CSS_COMMENT_RE.finditer(lead):
+            out.append(f"  /* {c.group(1).strip()} */")
+        stray = _CSS_COMMENT_RE.sub("", lead).strip()
+        sel = _CSS_COMMENT_RE.sub("", m.group(1)).strip()
+        for c in _CSS_COMMENT_RE.finditer(m.group(1)):
+            out.append(f"  /* {c.group(1).strip()} */")
+        if stray and stray != sel:
+            unparsed.append(stray)
+        named = [style_names[u] for u in _FM_STYLE_RE.findall(sel) if u in style_names]
+        head = f"  {sel}" + (f"   [style: {', '.join(named)}]" if named else "")
+        out.append(head)
+        for d in _css_split_declarations(_CSS_COMMENT_RE.sub("", m.group(2))):
+            prop, sep, val = d.partition(":")
+            val = val.strip()
+            out.append(f"      {prop.strip()}: {val}" if sep else f"      {d}")
+    tail = _CSS_COMMENT_RE.sub("", text[pos:]).strip()
+    for c in _CSS_COMMENT_RE.finditer(text[pos:]):
+        out.append(f"  /* {c.group(1).strip()} */")
+    if tail:
+        unparsed.append(tail)
+    if unparsed:
+        out.append("  Unparsed CSS:")
+        for u in unparsed:
+            out.extend(f"    | {ln}" for ln in u.splitlines())
+    return out
+
+
+_THEME_ATTR_LABELS = (("Display", "Display name"), ("name", "Internal name"), ("Group", "Group"),
+                      ("version", "Version"), ("locale", "Locale"), ("platform", "Platform"),
+                      ("baseName", "Base theme"), ("baseVersion", "Base version"),
+                      ("defaultTheme", "Default theme"), ("id", "ID"))
 
 
 def render_theme(name: str, xml_str: str, **_) -> RenderedItem:
+    """A theme's retained detail (packet 1478): every attribute, the preview image as type/size/SHA-256
+    only, its Metadata (named styles resolved; other children outlined losslessly), CSS counts and
+    digest, then every style rule with every declaration in source order."""
+    from corpusfm.core.file_settings import binary_summary, digest, xml_lines
     try:
         elem = _parse(xml_str)
     except ET.ParseError:
         return RenderedItem(name=name, summary=name, body="(parse error)", xml_str=xml_str)
 
-    display = elem.attrib.get("Display", name)
-    group = elem.attrib.get("Group", "")
-    version = elem.attrib.get("version", "")
-    locale = elem.attrib.get("locale", "")
+    summary = elem.attrib.get("Display", name)
+    lines = []
+    known = {k for k, _ in _THEME_ATTR_LABELS}
+    for k, label in _THEME_ATTR_LABELS:
+        if k == "name" and not elem.get(k):
+            lines.append(f"  Internal name: {name}")
+        elif elem.get(k) is not None:
+            lines.append(f"  {label}: {elem.get(k)}")
+    for k, v in elem.attrib.items():
+        if k not in known:
+            lines.append(f"  {k}: {v}")
 
-    summary = display
-    lines = [f"  Internal name: {name}"]
-    if group:
-        lines.append(f"  Group: {group}")
-    if version:
-        lines.append(f"  Version: {version}")
-    if locale:
-        lines.append(f"  Locale: {locale}")
+    style_names: dict = {}
+    meta = elem.find("Metadata")
+    if meta is not None:
+        ns = meta.find("namedstyles")
+        if ns is not None:
+            style_names = {c.tag: (c.text or "").strip() for c in ns}
 
     css_elem = elem.find("CSS")
-    if css_elem is not None and css_elem.text:
-        classes = _extract_css_classes(css_elem.text)
-        if classes:
-            with_fill = [(c, bg) for c, bg in classes if bg]
-            lines.append("")
-            lines.append(f"  CSS styles: {len(classes)} classes, {len(with_fill)} with fill")
-            if with_fill:
-                lines.append("")
-                for cls, bg in sorted(with_fill):
-                    lines.append(f"  {cls:<40} {bg}")
-
-    body = "\n".join(lines)
-    return RenderedItem(name=name, summary=summary, body=body, xml_str=xml_str)
+    css = (css_elem.text or "") if css_elem is not None else ""
+    rule_lines = theme_css_lines(css, style_names) if css else []
+    for child in elem:
+        if child.tag in ("UUID", "SourceUUID", "CSS", "Metadata"):
+            continue
+        if child.tag == "Image":
+            attrs = " ".join(f"{k}={v}" for k, v in child.attrib.items())
+            lines.append(f"  Image{(' ' + attrs) if attrs else ''}: {binary_summary(child.text or '')}")
+        elif child.tag == "TagList" and not len(child) and not (child.text or "").strip():
+            continue
+        else:
+            lines.extend(xml_lines(child, "  "))
+    if css_elem is not None:
+        n_rules = sum(1 for ln in rule_lines if ln.startswith("  ") and not ln.startswith("   ")
+                      and not ln.startswith("  /*") and ln.strip() != "Unparsed CSS:")
+        n_decl = sum(1 for ln in rule_lines if ln.startswith("      "))
+        lines.append(f"  CSS: {n_rules} rules, {n_decl} declarations, {len(css)} characters, "
+                     f"SHA-256 {digest(css)}")
+    if meta is not None:
+        lines.append("")
+        lines.append("  Theme metadata:")
+        for c in meta:
+            if c.tag == "namedstyles":
+                lines.append(f"    Named styles ({len(c)}):")
+                for s_ in c:
+                    lines.append(f"      {s_.tag} = {(s_.text or '').strip()}")
+                    for k, v in s_.attrib.items():
+                        lines.append(f"        {k}: {v}")
+            else:
+                lines.extend(xml_lines(c, "    "))
+    if rule_lines:
+        lines.append("")
+        lines.append("  Styles:")
+        lines.extend(rule_lines)
+    return RenderedItem(name=name, summary=summary, body="\n".join(lines), xml_str=xml_str)
 
 
 def render_value_list(name: str, xml_str: str, options_xml: str = "", external_tos=None, **_) -> RenderedItem:
@@ -495,9 +604,21 @@ def render_value_list(name: str, xml_str: str, options_xml: str = "", external_t
     source_label = {
         "Custom": "Custom (static values)",
         "FromField": "Field values (dynamic)",
+        "FromCalculation": "Calculated values (dynamic)",
     }.get(src_type, src_type)
 
     lines = [f"  Source: {source_label}"]
+
+    if src_type == "FromCalculation":
+        # FileMaker 26.1.1 (packet 1478-01): the formula lives on the ValueList itself. Rendered like
+        # every other persisted formula, so it reaches search and the saved Diff.
+        from_calc = elem.find("FromCalculation")
+        formula = _calc_text(from_calc).strip() if from_calc is not None else ""
+        if formula:
+            lines.append("")
+            lines.append("  Calculation:")
+            for fline in formula.splitlines():
+                lines.append(f"    {fline}")
 
     if options_xml:
         try:
@@ -797,31 +918,125 @@ def render_extended_privilege(name: str, xml_str: str, **_) -> RenderedItem:
     return RenderedItem(name=name, summary=summary, body="\n".join(lines), xml_str=xml_str)
 
 
-def render_custom_menu(name: str, xml_str: str, **_) -> RenderedItem:
+_MENU_ITEM_CONSUMED = frozenset({"UUID", "Conditions", "Command", "CustomMenuReference", "Shortcut", "Override"})
+_MENU_CONSUMED = frozenset({"UUID", "MenuItemList", "Conditions", "Comment", "Base", "Options"})
+
+
+def _menu_install(el, indent: str, name_map) -> list[str]:
+    """The Install condition, complete (multi-line formulas keep every line). Absent → said."""
+    cond = el.find("Conditions")
+    if cond is None:
+        return []
+    out = []
+    inst = cond.find("Install")
+    if inst is not None:
+        calc = _calc_text(inst, name_map) if inst.find(".//Calculation") is not None else ""
+        calc_lines = (calc or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        if len(calc_lines) > 1:
+            out.append(f"{indent}Install when:")
+            out.extend(f"{indent}  {ln}" for ln in calc_lines)
+        else:
+            out.append(f"{indent}Install when: {calc_lines[0] if calc else '(empty)'}")
+    for c in cond:
+        if c.tag != "Install":
+            from corpusfm.core.file_settings import xml_lines
+            out.extend(xml_lines(c, indent, skip=frozenset({"DDRREF"})))
+    return out
+
+
+def _shortcut_text(sc) -> str:
+    key = sc.get("key", "")
+    label = f"key {key}"
+    if key.isdigit() and 32 < int(key) < 127:
+        label += f" ('{chr(int(key))}')"
+    rest = " ".join(f"{k} {v}" for k, v in sc.attrib.items() if k != "key")
+    return label + (f" · {rest}" if rest else "")
+
+
+def render_custom_menu(name: str, xml_str: str, name_map: "dict | None" = None, **_) -> RenderedItem:
+    """A custom menu's behaviour from its retained XML (packet 1478): the menu's own install
+    condition, base menu, modes and comment, and for every item its kind, command or submenu,
+    install condition (full formula), keyboard shortcut and override flags. Any child this renderer
+    does not name is outlined losslessly, so a new exported setting is never dropped."""
+    from corpusfm.core.file_settings import xml_lines
     try:
         elem = _parse(xml_str)
     except ET.ParseError:
         return RenderedItem(name=name, summary=name, body="(parse error)", xml_str=xml_str)
 
+    skip = frozenset({"DDRREF"})
     item_list = elem.find("MenuItemList")
-    count     = int(item_list.get("membercount", 0)) if item_list is not None else 0
+    count     = int(item_list.get("membercount", 0) or 0) if item_list is not None else 0
     summary   = f"{name}  ({count} item{'s' if count != 1 else ''})"
-    lines     = [f"  Items ({count}):"]
+    lines: list[str] = []
+    lines.extend(_menu_install(elem, "  ", name_map))
+    base = elem.find("Base")
+    if base is not None:
+        extra = " ".join(f"{k}={v}" for k, v in base.attrib.items() if k not in ("name", "value"))
+        lines.append(f"  Based on: {base.get('name', '?')} ({base.get('value', '?')})" + (f" {extra}" if extra else ""))
+    opts = elem.find("Options")
+    if opts is not None:
+        modes = {"browseMode": "Browse", "findMode": "Find", "previewMode": "Preview"}
+        parts = [f"{modes.get(k, k)} {_bool_flag(v) if v in ('True', 'False') else v}" for k, v in opts.attrib.items()]
+        lines.append("  Modes: " + (" · ".join(parts) if parts else "(none)"))
+        if (opts.text or "").strip() or len(opts):
+            lines.extend(xml_lines(opts, "    ", skip=skip)[1:] or [f"    {(opts.text or '').strip()}"])
+    comment = (elem.findtext("Comment") or "").strip()
+    if comment:
+        lines.append("  Comment:")
+        lines.extend(f"    {ln}" for ln in comment.splitlines())
+    for c in elem:
+        if c.tag in _MENU_CONSUMED:
+            continue
+        if c.tag == "TagList" and not len(c) and not (c.text or "").strip():
+            continue
+        lines.extend(xml_lines(c, "  ", skip=skip))
 
+    lines.append(f"  Items ({count}):")
     if item_list is not None:
-        for item in item_list.findall("CustomMenuItem"):
-            if item.get("isSeparatorItem") == "True":
-                lines.append("    ——")
+        for k, v in item_list.attrib.items():
+            if k != "membercount":
+                lines.append(f"    {k}: {v}")
+        for item in item_list:
+            if item.tag != "CustomMenuItem":
+                lines.extend(xml_lines(item, "    ", skip=skip))
                 continue
+            idx = item.get("index", "?")
             cmd = item.find("Command")
-            if cmd is not None:
-                lines.append(f"    {cmd.get('name', '?')}")
-                continue
             ref = item.find("CustomMenuReference")
-            if ref is not None:
-                lines.append(f"    ▶ {ref.get('name', '?')}")
-                continue
-            lines.append("    (unknown item)")
+            if item.get("isSeparatorItem") == "True":
+                head = "——  separator"
+            elif ref is not None:
+                head = f"▶ Submenu: {ref.get('name', '?')}" + (f" (ID {ref.get('id')})" if ref.get("id") else "")
+            elif cmd is not None:
+                head = f"{cmd.get('name', '?')}" + (f"  [command {cmd.get('id')}]" if cmd.get("id") else "")
+            else:
+                head = "(no command)"
+            lines.append(f"    [{idx}] {head}")
+            if cmd is not None and ref is not None:
+                lines.append(f"        Command: {cmd.get('name', '?')} [command {cmd.get('id', '?')}]")
+            for k, v in item.attrib.items():
+                if k in ("hash", "index", "isSeparatorItem"):
+                    continue
+                if k == "isSubMenuItem" and v == ("True" if ref is not None else "False"):
+                    continue
+                lines.append(f"        {k}: {v}")
+            lines.extend(_menu_install(item, "        ", name_map))
+            sc = item.find("Shortcut")
+            if sc is not None:
+                lines.append(f"        Shortcut: {_shortcut_text(sc)}")
+            ov = item.find("Override")
+            if ov is not None:
+                on = [k for k, v in ov.attrib.items() if v == "True"]
+                other = [f"{k}={v}" for k, v in ov.attrib.items() if v not in ("True", "False")]
+                if on or other:
+                    lines.append("        Overrides: " + ", ".join(on + other))
+                for c in ov:
+                    lines.extend(xml_lines(c, "          ", skip=skip))
+            for c in item:
+                if c.tag in _MENU_ITEM_CONSUMED:
+                    continue
+                lines.extend(xml_lines(c, "        ", skip=skip))
 
     return RenderedItem(name=name, summary=summary, body="\n".join(lines), xml_str=xml_str)
 
@@ -907,6 +1122,37 @@ def render_external_data_source(name: str, xml_str: str, **_) -> RenderedItem:
                         lines.append(f"  {label}: {val}")
 
     return RenderedItem(name=name, summary=summary, body="\n".join(lines), xml_str=xml_str)
+
+
+_DISPLAY_NAMES_STATE = {"True": "enabled", "False": "disabled"}
+
+
+def _field_metadata_lines(elem, name_map: "dict | None" = None) -> list:
+    """Annotation and display-name calculation, complete (packet 1478-10).
+
+    Nearly every exported field carries an empty `<Annotation>` and `<DisplayNames enable="False">`;
+    that default form renders nothing, so the absence of these lines IS the default state and
+    unchanged fields keep identical stored text. The display-name `<Calculation>` is read only as a
+    direct child of `<DisplayNames>` — it is never the field's own formula."""
+    out: list = []
+    ann = elem.find("Annotation/Text")
+    if ann is not None and (ann.text or "").strip():
+        out.append("  Annotation:")
+        out.append("    " + _full_formula(ann.text, "    "))
+    dn = elem.find("DisplayNames")
+    if dn is None:
+        return out
+    enable = dn.get("enable")
+    calc = dn.find("Calculation")
+    if enable == "False" and calc is None:
+        return out
+    out.append("  Display names: " + _DISPLAY_NAMES_STATE.get(enable, f"enable={enable!r}"))
+    if calc is not None:
+        t = calc.find("Text")
+        text = t.text if t is not None else calc.text
+        out.append("  Display names formula:")
+        out.append("    " + _full_formula(_resolve_addon_uuids(text or "", name_map), "    "))
+    return out
 
 
 def render_field(name: str, xml_str: str, **kwargs) -> RenderedItem:
@@ -1040,17 +1286,17 @@ def render_field(name: str, xml_str: str, **kwargs) -> RenderedItem:
         if reps and reps not in ("", "1"):
             lines.append(f"  Repetitions: {reps}")
 
+    lines.extend(_field_metadata_lines(elem, name_map))
+
     body = "\n".join(lines) if lines else "  (no detail)"
     return RenderedItem(name=name, summary=summary, body=body, xml_str=xml_str)
 
 
-#: Bounds for the rendered object block (packet 1339). This text is PERSISTED in
-#: `ArtifactItem.rendered_text` and consumed by `git diff`, so its size must not track object count:
-#: one real file carried 10,270 layout objects, and a per-object dump would bloat every artifact and
-#: every export that embeds it.
+#: The object block is PERSISTED in `ArtifactItem.rendered_text`, which search and the saved Diff read,
+#: so binding/action lines and names are complete (packet 1478): a line or character cap here was an
+#: indexing and change-detection limit. Size is bounded by meaning, not object count — lines are
+#: deduplicated, geometry is never rendered. Only the type-count summary is capped; it drops no binding.
 _OBJ_MAX_TYPES = 8        # distinct type labels before an `other` remainder
-_OBJ_MAX_DETAILS = 20     # meaningful binding/action lines
-_OBJ_LABEL_WIDTH = 60     # per-line truncation
 
 
 def _one_line(text: str) -> str:
@@ -1058,13 +1304,8 @@ def _one_line(text: str) -> str:
     return " ".join((text or "").split())
 
 
-def _trunc(text: str) -> str:
-    t = _one_line(text)
-    return t if len(t) <= _OBJ_LABEL_WIDTH else t[:_OBJ_LABEL_WIDTH - 1] + "…"
-
-
 def _layout_object_lines(xml_str: str) -> list:
-    """What is ON the layout, bounded (packet 1339).
+    """What is ON the layout (packet 1339): every unique meaningful binding/action, in full (1478).
 
     `render_layout` used to read only layout-LEVEL metadata — context table, width, hidden, parts,
     menu set, theme, triggers, margins — and never `PartsList`. So `(no detail)` did not mean "nothing
@@ -1096,7 +1337,7 @@ def _layout_object_lines(xml_str: str) -> list:
         parts.append(f"other {sum(n for _, n in remainder)}")
     lines.append("    " + ", ".join(parts))
 
-    #: Deduplicated by semantic tuple, so 100 repeated fields do not consume the budget.
+    #: Deduplicated by rendered line, first-seen order, so 100 repeated fields render once.
     seen: set = set()
     details: list = []
     for o in scan.objects:
@@ -1104,10 +1345,8 @@ def _layout_object_lines(xml_str: str) -> list:
             if text not in seen:
                 seen.add(text)
                 details.append(text)
-    for text in details[:_OBJ_MAX_DETAILS]:
+    for text in details:
         lines.append("    " + text)
-    if len(details) > _OBJ_MAX_DETAILS:
-        lines.append(f"    … +{len(details) - _OBJ_MAX_DETAILS} more meaningful objects")
     if scan.unexamined:
         kinds = ", ".join(sorted({u["tag"] for u in scan.unexamined})[:3])
         lines.append(f"    Object analysis incomplete: {len(scan.unexamined)} unrecognized ({kinds})")
@@ -1118,21 +1357,153 @@ def _object_detail_lines(o) -> list:
     """The bindings and actions that carry MEANING for one object. Geometry is not meaning."""
     out: list = []
     if o.field:
-        out.append(f"field {_trunc(f'{o.field_to}::{o.field}' if o.field_to else o.field)}")
+        out.append(f"field {_one_line(f'{o.field_to}::{o.field}' if o.field_to else o.field)}")
     if o.to and not o.field:
-        out.append(f"{_trunc(o.type)} context {_trunc(o.to)}")
+        out.append(f"{_one_line(o.type)} context {_one_line(o.to)}")
     if o.script:
-        out.append(f"{_trunc(o.type)} runs {_trunc(o.script)}")
+        out.append(f"{_one_line(o.type)} runs {_one_line(o.script)}")
     for act in (o.actions or []):
         target = act.get("layout") or act.get("to") or act.get("script")
         if act.get("dynamic") or not target:
-            out.append(f"{_trunc(act.get('step', '?'))} → (computed)")
+            out.append(f"{_one_line(act.get('step', '?'))} → (computed)")
         else:
-            out.append(f"{_trunc(act.get('step', '?'))} → {_trunc(target)}")
+            out.append(f"{_one_line(act.get('step', '?'))} → {_one_line(target)}")
     return out
 
 
-def render_layout(name: str, xml_str: str, **_) -> RenderedItem:
+#: Chart and calculated-icon formulas are rendered COMPLETE — every calculation, every character, its
+#: own line breaks (packet 1478-05). This text is what search and the saved Diff read, so a cap here
+#: was an indexing and change-detection limit, not a display one; the Explorer bounds display instead.
+_CHART_OBJECT_TAGS = ("LayoutObject", "LayoutObjectReference")
+
+
+def _full_formula(text: str, indent: str) -> str:
+    """A formula exactly as exported, its continuation lines indented under the block."""
+    lines = (text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    return ("\n" + indent).join(lines)
+
+
+def _chart_path(calc, chart, parent_of: dict) -> str:
+    """Element names from the chart down to this calculation, `Calculation` wrappers dropped.
+
+    Built from the export's own element names rather than a guessed vocabulary: the chart grammar was
+    measured only in aggregate (titles, series, axes, labels…), so naming its parts here would be
+    inventing them."""
+    parts: list = []
+    node = parent_of.get(calc)
+    while node is not None and node is not chart:
+        if node.tag != "Calculation":
+            parts.append(node.tag)
+        node = parent_of.get(node)
+    return " › ".join(reversed(parts)) or "Chart"
+
+
+def _chart_lines(elem, name_map: "dict | None" = None) -> list:
+    """Chart calculations, which FileMaker exports from 26.1.1 on (packet 1476).
+
+    Up to 26.0.x every chart exported as an empty `<Chart />`; 26.1.1 exports the full configuration.
+    Its calculations — titles, series, axis and label formulas — are rendered so they reach search and
+    the saved Diff. The block is LABELLED as newly exported content, so a cross-version comparison
+    reads as an addition, not a change of design. The rest of the configuration (type, formats,
+    scales, styles) stays in the layout XML and is reported as a projection limit."""
+    lines: list = []
+    seen: set = set()
+    for obj in elem.iter():
+        if obj.tag not in _CHART_OBJECT_TAGS or obj.get("type") != "Chart":
+            continue
+        chart = next((c for c in obj.iter("Chart") if len(c)), None)
+        if chart is None:
+            continue
+        parent_of = {child: parent for parent in chart.iter() for child in parent}
+        formulas: list = []
+        for calc in chart.iter("Calculation"):
+            text_el = calc.find("Text")
+            if text_el is None or not (text_el.text or "").strip():
+                continue
+            formula = _full_formula(_resolve_addon_uuids(text_el.text, name_map), " " * 8)
+            formulas.append(f"{_chart_path(calc, chart, parent_of)}: {formula}")
+        label = _one_line(obj.get("name", "")) or "(unnamed)"
+        if not lines:
+            lines.append("  Chart configuration (exported by FileMaker 26.1.1 or later):")
+        lines.append(f"    Chart {label}: {len(formulas)} calculation(s)")
+        for text in formulas:
+            if text not in seen:
+                seen.add(text)
+                lines.append(f"      {text}")
+    return lines
+
+
+def _svg_icon_calc_lines(elem, name_map: "dict | None" = None) -> list:
+    """Calculated SVG icons, which FileMaker exports from 26.1.1 on (packet 1478-01).
+
+    A button whose icon is computed carries `<IconData><SVGCalc><Calculation><Text>`. Its formula is
+    rendered in full, like the chart block, so it reaches search and the saved Diff. A static or
+    library icon has no SVGCalc and contributes nothing, so existing layouts render unchanged."""
+    lines: list = []
+    seen: set = set()
+    for obj in elem.iter():
+        if obj.tag not in _CHART_OBJECT_TAGS:
+            continue
+        for svg in obj.findall("./*/IconData/SVGCalc"):
+            text_el = svg.find("Calculation/Text")
+            if text_el is None or not (text_el.text or "").strip():
+                continue
+            formula = _full_formula(_resolve_addon_uuids(text_el.text, name_map), " " * 6)
+            who = _one_line(obj.get("name", "")) or f"id {obj.get('id', '?')}"
+            text = f"{_one_line(obj.get('type', '') or 'Object')} {who}: {formula}"
+            if text in seen:
+                continue
+            seen.add(text)
+            if not lines:
+                lines.append("  Calculated icons:")
+            lines.append(f"    {text}")
+    return lines
+
+
+#: `Field/Options` bit for "show clipped-content indicator", grounded on 26.1.1 by one developer-confirmed
+#: positive (the indicator is on for an Edit Box that sets this bit) plus a measured difference: a second
+#: Edit Box on the same field clears it and differs by this bit alone. That second box's UI-off state was
+#: not confirmed. Scoped to Edit Box (Checkbox Sets also carry the bit, unconfirmed)
+#: and to schema 2.3.0.1+ (an older export carrying the bit is unmeasured).
+_CLIPPED_INDICATOR_BIT = 0x800000
+_CLIPPED_INDICATOR_MIN_SCHEMA = (2, 3, 0, 1)
+
+
+def _schema_at_least(schema_version: str, floor: tuple) -> bool:
+    try:
+        return tuple(int(p) for p in (schema_version or "").split(".")) >= floor
+    except ValueError:
+        return False
+
+
+def _clipped_indicator_lines(elem) -> list:
+    lines: list = []
+    for obj in elem.iter("LayoutObject"):
+        if obj.get("type") != "Edit Box":
+            continue
+        field = obj.find("Field")
+        opts = field.find("Options") if field is not None else None
+        try:
+            on = opts is not None and int((opts.text or "").strip()) & _CLIPPED_INDICATOR_BIT
+        except ValueError:
+            continue
+        if not on:
+            continue
+        fr = field.find("FieldReference")
+        to = fr.find("TableOccurrenceReference") if fr is not None else None
+        target = ""
+        if fr is not None:
+            target = f"{to.get('name', '') if to is not None else ''}::{fr.get('name', '')}"
+        # Untruncated: this block is what search and the saved Diff read.
+        who = obj.get("name", "") or f"id {obj.get('id', '?')}"
+        if not lines:
+            lines.append("  Clipped-content indicator:")
+        lines.append(f"    Edit Box {who}" + (f": {target}" if target else ""))
+    return lines
+
+
+def render_layout(name: str, xml_str: str, name_map: "dict | None" = None,
+                  schema_version: str = "", **_) -> RenderedItem:
     try:
         elem = _parse(xml_str)
     except ET.ParseError:
@@ -1192,6 +1563,10 @@ def render_layout(name: str, xml_str: str, **_) -> RenderedItem:
             lines.append(f"  Fixed margins: top={t}  right={r}  bottom={b}  left={l}")
 
     lines.extend(_layout_object_lines(xml_str))
+    lines.extend(_chart_lines(elem, name_map))
+    lines.extend(_svg_icon_calc_lines(elem, name_map))
+    if _schema_at_least(schema_version, _CLIPPED_INDICATOR_MIN_SCHEMA):
+        lines.extend(_clipped_indicator_lines(elem))
 
     body = "\n".join(lines) if lines else "  (no detail)"
     return RenderedItem(name=name, summary=name, body=body, xml_str=xml_str)
@@ -1220,23 +1595,16 @@ def render_base_directory(name: str, xml_str: str, **_) -> RenderedItem:
 
 
 def render_library(name: str, xml_str: str, **_) -> RenderedItem:
-    """Render a LibraryCatalog / BinaryData entry (installed FM addon package)."""
-    summary = name
-    try:
-        elem = _parse(xml_str)
-    except ET.ParseError:
-        return RenderedItem(name=name, summary=summary, body="(parse error)", xml_str=xml_str)
+    """Render a LibraryCatalog / BinaryData entry — one Asset Catalog image (packet 1478).
 
-    lib_ref = elem.find("LibraryReference")
-    lines = []
-    if lib_ref is not None:
-        for attr in ("key", "version", "type"):
-            val = lib_ref.get(attr, "").strip()
-            if val:
-                lines.append(f"  {attr.capitalize()}: {val}")
-
-    body = "\n".join(lines) if lines else "(no details)"
-    return RenderedItem(name=name, summary=summary, body=body, xml_str=xml_str)
+    Metadata and a SHA-256 of every stream's encoded text; the image payload is never decoded here
+    and never copied into the text. The summary line is the asset's label (decoded file name + id)."""
+    from corpusfm.core.assets import asset_metadata, summary_lines
+    meta = asset_metadata(xml_str)
+    if any(p.startswith("source XML does not parse") for p in meta.problems):
+        return RenderedItem(name=name, summary=name, body="(parse error)", xml_str=xml_str)
+    return RenderedItem(name=name, summary=meta.label, body="\n".join(summary_lines(meta)),
+                        xml_str=xml_str)
 
 
 # ---------------------------------------------------------------------------

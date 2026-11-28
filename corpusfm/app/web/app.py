@@ -203,6 +203,17 @@ def _make_lifespan(mcp_app):
                     logging.getLogger(__name__).error(
                         "queue workers could not be started after the database became available",
                         exc_info=True)
+                try:
+                    # Work check-ins whose Job run landed while no page or agent was connected, or
+                    # whose comparison was interrupted by a restart (packet 1471). Off-thread: it
+                    # reads storage and must not delay the open edge.
+                    import threading as _t
+                    from corpusfm.server.work.continuation import reconcile as _work_reconcile
+                    _t.Thread(target=_work_reconcile, args=(_be,), name="cfm-work-reconcile",
+                              daemon=True).start()
+                except Exception:
+                    logging.getLogger(__name__).warning("Work reconciliation could not start",
+                                                        exc_info=True)
                 # ── warmups, on the SUCCESSFUL STARTUP EDGE, once per process ──────────────
                 # Both used to be unconditional boot daemon threads. Neither is a prerequisite —
                 # one reads the vector index, the other the published installation state — but both
@@ -216,11 +227,17 @@ def _make_lifespan(mcp_app):
                     import threading as _t
 
                     def _prewarm_index() -> None:
+                        # Search-index format upgrade (packet 1478): remove an ACTUALLY incompatible
+                        # index through its own supported reset BEFORE the membership warmup reads
+                        # it. Never enqueues; re-indexing is the user's explicit toast action.
+                        from corpusfm.server import index_upgrade
+                        index_upgrade.reconcile_at_startup(_be)
                         # Loads ONE config of its own: this is a once-per-process warmup on the
-                        # startup edge, not a request, and no request-scoped config exists yet.
+                        # startup edge, not a request, and no request-scoped config exists yet. The
+                        # strict scan: requests only read what a background read like this publishes.
                         from corpusfm.app.app_config import load_app_config
-                        from corpusfm.app.web.routes.api.library import _indexed_keys
-                        _indexed_keys(load_app_config())
+                        from corpusfm.app.web.routes.api.library import _indexed_uuids
+                        _indexed_uuids(load_app_config())
 
                     _t.Thread(target=_prewarm_index, name="cfm-index-prewarm",
                               daemon=True).start()
@@ -255,8 +272,23 @@ def _make_lifespan(mcp_app):
             # the supervisory surface (static assets, the local probe, the waiting page) is up and
             # explaining itself from the first request, and every functional surface refuses until
             # initialization succeeds.
+            # Membership prewarm (packet 1478): ARMED here with the retained backend, started by
+            # the first authenticated page entry — never by startup itself.
+            try:
+                from corpusfm.app.web import index_prewarm
+                index_prewarm.arm(_be)
+            except Exception:
+                logging.getLogger(__name__).debug("index prewarm not armed", exc_info=True)
             availability.supervise(_be, resume=_resume_database_work, recover=startup.recover)
             availability.start_coordinator()
+            # Search-index cleanup: first pass six hours after THIS startup, then every six hours.
+            # Each pass checks readiness itself, so a paused box only skips a grid point.
+            try:
+                from corpusfm.server import index_cleanup
+                index_cleanup.start(_be)
+            except Exception:
+                logging.getLogger(__name__).warning("search index cleanup clock not started",
+                                                    exc_info=True)
         except Exception:
             logging.getLogger(__name__).error("startup readiness could not be attempted",
                                               exc_info=True)
@@ -282,6 +314,13 @@ def _make_lifespan(mcp_app):
             else:
                 yield
         finally:
+            # uvicorn has already waited its bounded connection grace and cancelled what remained;
+            # anything still listed here did not unwind on cancellation.
+            try:
+                from corpusfm.app.web.inflight import log_open_requests
+                log_open_requests("lifespan shutdown")
+            except Exception:
+                pass
             # Refuse new generations the moment shutdown begins; the running ones are drained last,
             # against a grace counted from here (packet 1432).
             try:
@@ -293,6 +332,11 @@ def _make_lifespan(mcp_app):
             # the privileged one-shot (packet 1281 route step 6).
             if _update_observer is not None:
                 _update_observer.stop()
+            try:
+                from corpusfm.server import index_cleanup
+                index_cleanup.stop()
+            except Exception:
+                pass
             _metrics.stop()          # completed minutes only; never delays stop
             try:
                 from corpusfm.server import availability, catalog, queue_workers, scheduler
@@ -301,6 +345,11 @@ def _make_lifespan(mcp_app):
                 # between retries, or dormant. Both of its events are set, so a dormant wait with no
                 # timeout returns immediately (round 7).
                 availability.stop_coordinator()
+                try:
+                    from corpusfm.app.web import index_prewarm
+                    index_prewarm.stop()     # signal + bounded join; a stopped worker never publishes
+                except Exception:
+                    pass
                 catalog.stop_synchronizer()
                 scheduler.stop_scheduler()   # signal + join the web-owned scheduler clock
                 # After the scheduler (its pokes can no longer respawn anything) and before the gate
@@ -608,6 +657,10 @@ def create_app() -> FastAPI:
     application.include_router(pages_router)
     application.include_router(oauth_router)   # packet 1179 — browser OAuth authorize + consent
     application.include_router(api_router, prefix="/api")
+
+    # Outermost, so it sees every request including the mounted MCP app.
+    from corpusfm.app.web.inflight import InflightRequests
+    application.add_middleware(InflightRequests)
 
     _require_session_middleware(application)
     return application

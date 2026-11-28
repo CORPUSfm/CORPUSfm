@@ -138,6 +138,9 @@ button { font: inherit; }
 .recipe-list li > span { color: var(--slate); font: 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; padding-top: 3px; }
 .recipe-list h3 { margin: 0 0 7px; font-size: 14px; }
 .recipe-list p { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.65; }
+/* Grid items default to min-width:auto, so an unbreakable command line would widen the page. */
+.setup-section > *, .recipe-list li > * { min-width: 0; }
+.recipe-list pre { max-width: 100%; overflow-x: auto; }
 
 .requirements-section { background: var(--paper-deep); border-block: 1px solid var(--line); }
 .section-heading-row.compact { margin-bottom: 44px; }

@@ -29,6 +29,7 @@ from __future__ import annotations
 import io
 import json
 import logging
+import time
 import uuid as _uuidlib
 from datetime import datetime, timezone
 from typing import Optional
@@ -44,6 +45,33 @@ def _now_ts() -> str:
     # lexically-sortable %Y-%m-%d_%H%M%S_%f shape as before — only the basis is now UTC, so ordering
     # is unambiguous across boxes/DST. Fresh-install substrate (085), so no old-local/new-UTC mixing.
     return datetime.now(timezone.utc).strftime("%Y-%m-%d_%H%M%S_%f")
+
+
+# ── ingestion timing (1478) ───────────────────────────────────────────────────
+# Deliberately OUTSIDE the packet-1467 declared ingestion boundary (pipeline.py, build_record): the
+# number is telemetry, not derived content, so changing how it is taken must not declare that every
+# stored artifact needs re-ingestion. It rides the Artifact as a transient instance attribute, never a
+# dataclass field — to_dict/from_dict never see it, so the stored blob, search text and Diff are
+# unaffected, and an artifact reloaded or built by hand carries no measurement (the key is omitted,
+# never zero).
+_DURATION_ATTR = "_ingestion_duration_s"
+
+
+def timed_ingest(xml_bytes: bytes, label: str, **kwargs):
+    """``pipeline.ingest`` plus its monotonic elapsed time: exactly the one call — no source
+    retrieval, storage, publication or indexing. Initial ingestion and re-ingestion both use this."""
+    from corpusfm.ingestion.pipeline import ingest
+    started = time.monotonic()
+    artifact = ingest(xml_bytes, label, **kwargs)
+    setattr(artifact, _DURATION_ATTR, time.monotonic() - started)
+    return artifact
+
+
+def _with_ingestion_stats(jor: dict, artifact) -> dict:
+    duration = getattr(artifact, _DURATION_ATTR, None)
+    if isinstance(duration, float):
+        jor["ingestion_stats"] = {"duration_s": round(duration, 3)}
+    return jor
 
 
 def _encoded_blobs(artifact, *, addon_package, xml_bytes, keep_source_xml, encrypt_on) -> list:
@@ -144,6 +172,7 @@ def store_artifact(backend, artifact, xml_bytes: Optional[bytes] = None, *, labe
     jor = build_record(artifact, timestamp=timestamp, label=label, origin=origin,
                        job_uuid=job_uuid, run_uuid=run_uuid, addon_package=addon_package,
                        xml_bytes=xml_bytes, keep_source_xml=keep_source_xml)
+    _with_ingestion_stats(jor, artifact)
     committed = eng.create(_STORAGE, record_uuid, jor)
     try:
         for field, data in _encoded_blobs(artifact, addon_package=addon_package,
@@ -219,6 +248,7 @@ def land_artifact(backend, queue_id: str, artifact, *, xml_bytes: Optional[bytes
                        job_uuid=job_uuid, run_uuid=run_uuid,
                        addon_package=addon_package, xml_bytes=xml_bytes,
                        keep_source_xml=keep_source_xml, source_server=source_server)
+    _with_ingestion_stats(jor, artifact)
     # Anchor the new landing on the QUEUE row BEFORE creating the STORAGE row (crash anchor).
     if qrows:
         qjor["UUIDStorage"] = record_uuid
@@ -278,7 +308,8 @@ class ReingestResult:
         self.was_addon = was_addon
 
 
-def reingest_artifact(backend, record_uuid: str, *, keep_source_xml: bool = True) -> "ReingestResult":
+def reingest_artifact(backend, record_uuid: str, *, keep_source_xml: bool = True,
+                      source_guard=None) -> "ReingestResult":
     """Re-ingest a stored SCHEMA artifact from its RETAINED source XML and REPLACE the
     record IN PLACE — same record UUID, same identity/lineage (ArtifactTimestamp), fresh derived
     layers (rendered_text / xref / gaps / structure_intent). This is an *in-place refresh*, NOT a new
@@ -294,8 +325,13 @@ def reingest_artifact(backend, record_uuid: str, *, keep_source_xml: bool = True
     packet 1463 — no rollback). Returns a :class:`ReingestResult`.
 
     Re-ingesting the same source yields the same ``.fmp12`` identity (the File= name normalizes
-    identically), so the record UUID and lineage stay stable with no new-snapshot risk."""
-    from corpusfm.ingestion.pipeline import ingest
+    identically), so the record UUID and lineage stay stable with no new-snapshot risk.
+
+    ``source_guard`` (packet 1478): a ``uuid -> context manager`` entered AFTER all fallible work and
+    BEFORE the first blob write, held across the blob/jor writes. The production caller supplies the
+    search-index guard, which withdraws the record's published index and invalidates in-flight builds so
+    no build can publish content from the replaced source. A guard that refuses on entry stops the
+    re-ingest before any write; the old record is untouched."""
     from corpusfm.storage.artifact_record import REINGEST_MARK_KEY, build_record, meta_from_jor
 
     eng = backend.engine
@@ -332,12 +368,12 @@ def reingest_artifact(backend, record_uuid: str, *, keep_source_xml: bool = True
     # THE fallible stage — a bad source / version-fence / incomplete layers raises here, BEFORE any
     # write, so the old record is left intact.
     try:
-        artifact = ingest(source_xml, label, source_type="manual", name_map=name_map or None)
-        fresh = build_record(
+        artifact = timed_ingest(source_xml, label, source_type="manual", name_map=name_map or None)
+        fresh = _with_ingestion_stats(build_record(
             artifact, timestamp=old_jor.get("ArtifactTimestamp", "") or _now_ts(),
             label=label, origin=old_jor.get("Origin", "Import"),
             job_uuid=old_jor.get("UUIDJob", ""), run_uuid=old_jor.get("RunUUID", ""),
-            xml_bytes=source_xml, keep_source_xml=keep_source_xml)
+            xml_bytes=source_xml, keep_source_xml=keep_source_xml), artifact)
         blobs = _encoded_blobs(artifact, addon_package=None, xml_bytes=source_xml,
                                keep_source_xml=False,   # source already present — never rewrite it
                                encrypt_on=backend._encrypt_blobs())
@@ -360,9 +396,19 @@ def reingest_artifact(backend, record_uuid: str, *, keep_source_xml: bool = True
     # Packet 1467: this commit IS the re-ingestion an update asked for, so its mark goes with it.
     # Every failure above returns before here and leaves the record, and its mark, untouched.
     merged.pop(REINGEST_MARK_KEY, None)
+    # 1478: an indexing duration measured the replaced content; the requeued index records a fresh one.
+    merged.pop("indexing_stats", None)
 
     # The only writes: swap the ArtifactData blob (+ NameMapData for an addon), then commit the jor.
     # No transaction primitive exists on either substrate; blob-first-then-jor mirrors store_artifact.
+    import contextlib
+    try:
+        guard = source_guard(record_uuid) if source_guard is not None else contextlib.nullcontext()
+        guard.__enter__()
+    except Exception as exc:
+        logger.warning("reingest: the source guard refused %s", record_uuid, exc_info=True)
+        return ReingestResult(False, error=f"re-ingest stopped before writing: the old search index could "
+                                           f"not be withdrawn ({exc})")
     try:
         for field, data in blobs:
             if field == "SourceXML":
@@ -372,6 +418,8 @@ def reingest_artifact(backend, record_uuid: str, *, keep_source_xml: bool = True
     except Exception as exc:
         logger.warning("reingest: blob/jor write failed for %s", record_uuid, exc_info=True)
         return ReingestResult(False, error=f"re-ingest write failed: {exc}")
+    finally:
+        guard.__exit__(None, None, None)
 
     publish_committed(backend, committed, record_uuid)
     return ReingestResult(True, meta=meta_from_jor(merged, uuid=record_uuid), was_addon=was_addon)

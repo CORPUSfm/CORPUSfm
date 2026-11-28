@@ -944,7 +944,9 @@ class FileMakerODataBackend:
                    # analyzer status re-stamp on heal (packet 1121) + the additive acceptance-case record
                    # (a dict; the JOR is opaque JSON on FM too, so nested keys ride unprojected — no slot).
                    "analyzer_failed": "analyzer_failed",
-                   "acceptance_case": "AcceptanceCase"}
+                   "acceptance_case": "AcceptanceCase",
+                   # 1478: latest complete raw-index duration (enrichment.index_one), JOR-only
+                   "indexing_stats": "indexing_stats"}
         editable = {key_map[k]: fields[k] for k in key_map if k in fields}
         if not editable:
             return

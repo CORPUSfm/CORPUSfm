@@ -1466,7 +1466,7 @@ def test_the_status_read_is_STRICT(phases):
         # The INVOCATION, not the word: advisory messages tell an administrator to run the same
         # command by hand, and those are not detection paths.
         before_mutation = ps1[:ps1.index("# === PHASE 4 -")]
-        assert before_mutation.count("& $Py -m corpusfm.lifecycle status --json") == 1, (
+        assert before_mutation.count("& $lcPy -m corpusfm.lifecycle status --json") == 1, (
             "a second status read can disagree with the one that was validated"
         )
         body = reader
@@ -1784,7 +1784,7 @@ def test_F5_the_FRAMED_RUNNER_does_not_DEADLOCK(tmp_path, child, expect_rc):
     Reading stdout to the end and only then stderr blocks on both."""
     ps1 = PS1.read_text(encoding="ascii")
     fn = "\n".join(_ps_function(ps1, n) for n in
-                   ("Encode-WindowsArgv", "Encode-WindowsCommandLine", "Lc-RunFramedRaw"))
+                   ("Get-CfmLifecyclePython", "Encode-WindowsArgv", "Encode-WindowsCommandLine", "Lc-RunFramedRaw"))
     script = "\n".join([
         _ps_stubs(),
         f"$script:Child = {_ps_literal(child)}",
@@ -1803,7 +1803,7 @@ def test_F5_a_CHILD_THAT_WAITS_FOREVER_is_terminated_and_refused(tmp_path):
     hangs with the services stopped and no way to report why."""
     ps1 = PS1.read_text(encoding="ascii")
     fn = "\n".join(_ps_function(ps1, n) for n in
-                   ("Encode-WindowsArgv", "Encode-WindowsCommandLine", "Lc-RunFramedRaw"))
+                   ("Get-CfmLifecyclePython", "Encode-WindowsArgv", "Encode-WindowsCommandLine", "Lc-RunFramedRaw"))
     child = "import sys, time\nsys.stdin.buffer.read()\ntime.sleep(600)"
     script = "\n".join([
         _ps_stubs(timeout=3000),
@@ -1831,7 +1831,7 @@ def test_F5_a_NONZERO_CHILD_WITH_A_REFUSAL_RESULT_is_preserved_for_disposition(t
     ps1 = PS1.read_text(encoding="ascii")
     fn = "\n".join(_ps_function(ps1, n) for n in
                    ("Lc-IsOneJsonObject", "Encode-WindowsArgv",
-                    "Encode-WindowsCommandLine", "Lc-RunFramedRaw"))
+                    "Encode-WindowsCommandLine", "Get-CfmLifecyclePython", "Lc-RunFramedRaw"))
     child = ("import sys\nsys.stdin.buffer.read()\n"
              "sys.stdout.write('{\"result\":\"failed_before_change\"}')\nsys.exit(1)")
     script = "\n".join([

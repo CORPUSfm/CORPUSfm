@@ -177,14 +177,63 @@ button:focus-visible,a:focus-visible,input:focus-visible,.sr-item:focus-visible,
   color:var(--text-3);padding:.25rem .6rem;font-size:.78rem;cursor:pointer;margin-bottom:-1px;white-space:nowrap}
 .dtab:hover{color:var(--text-2)}
 .dtab.active{color:var(--primary);border-bottom-color:var(--primary)}
-#wf-toolbar{display:flex;flex-wrap:wrap;gap:.35rem;padding:.3rem 0 .5rem}
-.wf-tog{display:inline-flex;align-items:center;gap:.3rem;cursor:pointer;padding:.15rem .4rem;
-  border-radius:3px;border:1px solid var(--border);background:var(--surface);color:var(--text-3);
-  font-size:.7rem;-webkit-user-select:none;user-select:none;transition:opacity .15s}
-.wf-tog:hover{border-color:var(--primary)}
-.wf-tog.wf-off{opacity:.3}
-.wf-swatch{width:9px;height:9px;border-radius:2px;flex-shrink:0}
-#wf-svg-wrap{width:100%;overflow-x:auto;background:#141414}
+/* Layout view (packet 1478). The canvas is a fixed neutral design surface: theme colours paint on it. */
+#ld-view{display:flex;flex-direction:column;gap:.5rem}
+.ld-head{display:flex;flex-direction:column;gap:.15rem;font-size:.74rem}
+.ld-mode{color:var(--text-dim)}
+.ld-theme-resolved{color:var(--text-3)}
+.ld-theme-none,.ld-theme-unresolved,.ld-theme-missing,.ld-theme-ambiguous{color:var(--warning)}
+.ld-canvas{overflow:auto;max-height:62vh;background:#6b6f78;border:1px solid var(--border);padding:8px}
+.ld-svg{display:block;font-family:-apple-system,'Segoe UI',Helvetica,Arial,sans-serif}
+.ld-page-edge{fill:#fff;fill-opacity:.06;stroke:#1d1f24;stroke-width:1;vector-effect:non-scaling-stroke}
+.ld-part-edge{stroke:#1d1f24;stroke-dasharray:4 3;stroke-width:1;vector-effect:non-scaling-stroke}
+.ld-part-label{font-size:9px;fill:#1d1f24;fill-opacity:.7}
+.ld-hit{fill:transparent;stroke:none;cursor:pointer}
+.ld-text-fo{pointer-events:none;overflow:hidden}
+.ld-text{box-sizing:border-box;width:100%;height:100%;overflow:hidden;white-space:pre-wrap;overflow-wrap:break-word;line-height:normal;font-family:sans-serif;color:#000}
+.ld-text-nowrap{white-space:pre;text-overflow:clip}
+.ld-text-in{flex:none;max-width:100%}
+.ld-text-calc .ld-label,.ld-text-calc>.ld-text-in{font-style:italic;opacity:.7}
+.ld-icon{box-sizing:content-box;display:block}
+.ld-text-plain{color:rgba(42,44,49,.75)}
+.ld-img{pointer-events:none}
+.ld-badge-list{margin:0;padding-left:0;list-style:none}
+.ld-badge-chip{display:inline-block;vertical-align:-3px}
+.ld-badge-r{fill:#fff;stroke:#3a3d45;stroke-width:.8}
+.ld-badges-out .ld-badge-r{fill:#fff7e0}
+.ld-badge-f{fill:#1d1f24;stroke:none}
+.ld-badge-quick .ld-badge-r{fill:#e3f6e6}
+.ld-badge-cond .ld-badge-r{fill:#fff1d6}
+.ld-badge-g{fill:none;stroke:#1d1f24;stroke-width:1.2;stroke-linecap:round}
+.ld-badge-hide .ld-badge-r{fill:#ffe3e0}
+.ld-badge-trigger .ld-badge-r,.ld-badge-script .ld-badge-r,.ld-badge-action .ld-badge-r{fill:#e3efff}
+.ld-text-src{margin:.1rem 0;max-height:16vh;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:.72rem}
+.ld-img-site{margin-bottom:.3rem}
+.ld-sel{fill:none;stroke:#ff7a1a;stroke-width:2;vector-effect:non-scaling-stroke;pointer-events:none}
+.ld-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.75rem;align-items:start}
+@media (max-width:900px){.ld-split{grid-template-columns:1fr}}
+.ld-layers{max-height:46vh;overflow:auto;border:1px solid var(--border);border-radius:4px;font-size:.74rem}
+.ld-row-page,.ld-row-part{padding:.2rem .4rem;color:var(--text-dim);font-weight:600;background:var(--surface-2)}
+.ld-pick{display:flex;gap:.4rem;width:100%;text-align:left;background:none;border:0;color:var(--text);
+  font:inherit;padding:.12rem .4rem;cursor:pointer;align-items:baseline}
+.ld-pick:hover{background:var(--surface-2)}
+.ld-pick.active{background:var(--surface-2);outline:1px solid var(--primary)}
+.ld-pick-off{color:var(--text-dim)}
+.ld-z{color:var(--text-dim);font-family:'SFMono-Regular',Consolas,monospace;flex-shrink:0}
+.ld-tag{color:var(--warning);font-size:.68rem;margin-left:auto;flex-shrink:0}
+.ld-inspect{font-size:.76rem}
+.ld-ins-title{font-weight:600;margin-bottom:.3rem}
+.ld-dl{display:grid;grid-template-columns:auto 1fr;gap:.15rem .6rem;margin:0 0 .5rem}
+.ld-dl dt{color:var(--text-dim)}
+.ld-dl dd{margin:0;word-break:break-word}
+.ld-warn{color:var(--warning)}
+.ld-note{color:var(--text-dim);font-size:.76rem}
+.ld-props{border-collapse:collapse;width:100%;font-size:.72rem;margin-bottom:.4rem}
+.ld-props th,.ld-props td{border-bottom:1px solid var(--border);padding:.12rem .3rem;text-align:left;vertical-align:top;word-break:break-word}
+.ld-kept td{color:var(--text-dim)}
+.ld-xml pre{margin:.3rem 0;max-height:40vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:.7rem;
+  background:var(--code-bg);padding:.4rem;border-radius:4px}
+.ld-other pre{margin:.1rem 0 .4rem;white-space:pre-wrap;font-size:.7rem}
 .obj-inv-head{font-size:.74rem;color:var(--text-dim);padding:.2rem 0 .5rem}
 .obj-inv{width:100%;border-collapse:collapse;font-size:.8rem}
 .obj-inv th{text-align:left;font-weight:600;color:var(--text-dim);font-size:.7rem;
@@ -364,14 +413,19 @@ button:focus-visible,a:focus-visible,input:focus-visible,.sr-item:focus-visible,
 #graph-tooltip{position:fixed;background:var(--surface);border:1px solid var(--border-2);border-radius:4px;
   padding:.35rem .6rem;font-size:.75rem;color:var(--text-2);pointer-events:none;z-index:500;
   max-width:min(420px,calc(100vw - 8px));max-height:calc(100vh - 8px);overflow:hidden;overflow-wrap:anywhere;display:none;font-family:'SFMono-Regular',Consolas,monospace;line-height:1.5}
-#splash{position:fixed;inset:0;background:#141414;display:flex;flex-direction:column;
+#splash{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;
   align-items:center;justify-content:center;z-index:9999;transition:opacity .3s}
 #splash-wordmark{width:320px;margin-bottom:.6rem}
 #splash-wordmark svg{width:100%;height:auto;display:block}
-#splash-product{font-size:.72rem;font-weight:600;color:#6a6a78;letter-spacing:.2em;
+/* The splash follows the Explorer's own light/dark choice (set before first paint), with the matching
+   maintained wordmark rendition: the dark one's ivory gradient would vanish on the light background. */
+#splash-wm-light{display:none}
+[data-theme="light"] #splash-wm-dark{display:none}
+[data-theme="light"] #splash-wm-light{display:block}
+#splash-product{font-size:.72rem;font-weight:600;color:var(--text-2);letter-spacing:.2em;
   text-transform:uppercase;margin-bottom:1.8rem}
-#splash-sub{font-size:.78rem;color:#555;margin-bottom:2rem}
-#splash-bar-wrap{width:240px;height:3px;background:#242424;border-radius:2px;overflow:hidden}
+#splash-sub{font-size:.78rem;color:var(--text-dim);margin-bottom:2rem}
+#splash-bar-wrap{width:240px;height:3px;background:var(--surface-2);border-radius:2px;overflow:hidden}
 #splash-bar{height:100%;background:var(--control-fill);animation:splash-fill .7s ease-out forwards}
 #hdr-wordmark-dark,#hdr-wordmark-light{flex-shrink:0;display:flex;align-items:center}
 #hdr-wordmark-dark svg,#hdr-wordmark-light svg{height:26px;width:auto;display:block}
@@ -722,3 +776,43 @@ body.narrow .util-label{display:inline;font-size:.82rem;color:var(--text)}
 .stats-target{color:var(--text);font-weight:600;overflow-wrap:anywhere}
 .stats-dim{color:var(--text-dim);font-size:.76rem;overflow-wrap:anywhere}
 .stats-tag{border:1px solid var(--border-2);border-radius:3px;padding:0 .3rem;font-size:.7rem;color:var(--text-dim)}
+/* Asset Catalog (packet 1478): the image leads the Rendered tab, on a checkerboard so a transparent or
+   single-colour asset stays visible in both themes; small assets are enlarged without smoothing. */
+.asset-panel{margin-bottom:.9rem;padding-bottom:.7rem;border-bottom:1px solid var(--border);display:flex;flex-direction:column;gap:.4rem}
+.asset-usage,.asset-preview-msg{font-size:.8rem;color:var(--text-dim);overflow-wrap:anywhere}
+.asset-preview{max-width:100%;max-height:min(62vh,42rem);overflow:auto;padding:.75rem;border:1px solid var(--border);border-radius:6px;
+  background:repeating-conic-gradient(#8882 0% 25%,transparent 0% 50%) 0 0/16px 16px;align-self:flex-start}
+.asset-preview img{display:block;max-width:100%;max-height:min(60vh,40rem);object-fit:contain}
+.asset-preview img.asset-pixelated{image-rendering:pixelated;max-width:none;max-height:none}
+.obj-image-panel{margin-top:.8rem}
+.obj-image-head{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;font-size:.8rem}
+.obj-image-head strong{margin-right:auto;overflow-wrap:anywhere}
+
+/* File Settings shown as one item (packet 1478) */
+.fs-count{display:block;font-size:.76rem;color:var(--text-dim);margin-top:.1rem}
+.fs-context{font-size:.76rem;color:var(--text-dim);margin:0 0 .5rem}
+.fs-part{border-left:3px solid transparent;padding:.1rem .6rem;margin-bottom:.6rem}
+.fs-part-active{border-left-color:var(--primary);background:var(--surface-2)}
+.fs-part-title{font-size:.85rem;margin:.2rem 0}
+.fs-part-body{margin:0;white-space:pre-wrap}
+
+/* Layout view tab headers (packet 1478): a view choice; state colours come from per-header custom properties */
+.ld-tab{cursor:pointer;outline:none}
+.ld-tab .ld-tab-bg{fill:var(--ldt-normal-bg,transparent)}
+.ld-tab .ld-tab-bd{fill:none;stroke:var(--ldt-normal-bd,none);stroke-width:var(--ldt-normal-bw,0)}
+.ld-tab:hover .ld-tab-bg{fill:var(--ldt-hover-bg,transparent)}
+.ld-tab:hover .ld-tab-bd{stroke:var(--ldt-hover-bd,none);stroke-width:var(--ldt-hover-bw,0)}
+.ld-tab:focus .ld-tab-bg{fill:var(--ldt-focus-bg,transparent)}
+.ld-tab:focus .ld-tab-bd{stroke:var(--ldt-focus-bd,none);stroke-width:var(--ldt-focus-bw,0)}
+.ld-tab-on .ld-tab-bg,.ld-tab-on:hover .ld-tab-bg{fill:var(--ldt-checked-bg,transparent)}
+.ld-tab-on .ld-tab-bd,.ld-tab-on:hover .ld-tab-bd{stroke:var(--ldt-checked-bd,none);stroke-width:var(--ldt-checked-bw,0)}
+.ld-tab-on:focus .ld-tab-bg{fill:var(--ldt-checkedfocus-bg,transparent)}
+.ld-tab-on:focus .ld-tab-bd{stroke:var(--ldt-checkedfocus-bd,none);stroke-width:var(--ldt-checkedfocus-bw,0)}
+.ld-tab-ring{fill:none;stroke:none;pointer-events:none}
+.ld-tab:focus-visible .ld-tab-ring{stroke:#ff7a1a;stroke-width:1.5;stroke-dasharray:3 2;vector-effect:non-scaling-stroke}
+/* Tab label padding per state: the normal value is already the floor in every state */
+.ld-tab .ld-tab-label{padding-top:var(--ldt-normal-pt,0);padding-right:var(--ldt-normal-pr,0);padding-bottom:var(--ldt-normal-pb,0);padding-left:var(--ldt-normal-pl,0)}
+.ld-tab:hover .ld-tab-label{padding-top:var(--ldt-hover-pt,var(--ldt-normal-pt,var(--ldt-normal-pt,0)));padding-right:var(--ldt-hover-pr,var(--ldt-normal-pr,var(--ldt-normal-pr,0)));padding-bottom:var(--ldt-hover-pb,var(--ldt-normal-pb,var(--ldt-normal-pb,0)));padding-left:var(--ldt-hover-pl,var(--ldt-normal-pl,var(--ldt-normal-pl,0)))}
+.ld-tab:focus .ld-tab-label{padding-top:var(--ldt-focus-pt,var(--ldt-normal-pt,var(--ldt-normal-pt,0)));padding-right:var(--ldt-focus-pr,var(--ldt-normal-pr,var(--ldt-normal-pr,0)));padding-bottom:var(--ldt-focus-pb,var(--ldt-normal-pb,var(--ldt-normal-pb,0)));padding-left:var(--ldt-focus-pl,var(--ldt-normal-pl,var(--ldt-normal-pl,0)))}
+.ld-tab-on .ld-tab-label,.ld-tab-on:hover .ld-tab-label{padding-top:var(--ldt-checked-pt,var(--ldt-normal-pt,var(--ldt-normal-pt,0)));padding-right:var(--ldt-checked-pr,var(--ldt-normal-pr,var(--ldt-normal-pr,0)));padding-bottom:var(--ldt-checked-pb,var(--ldt-normal-pb,var(--ldt-normal-pb,0)));padding-left:var(--ldt-checked-pl,var(--ldt-normal-pl,var(--ldt-normal-pl,0)))}
+.ld-tab-on:focus .ld-tab-label{padding-top:var(--ldt-checkedfocus-pt,var(--ldt-checked-pt,var(--ldt-normal-pt,0)));padding-right:var(--ldt-checkedfocus-pr,var(--ldt-checked-pr,var(--ldt-normal-pr,0)));padding-bottom:var(--ldt-checkedfocus-pb,var(--ldt-checked-pb,var(--ldt-normal-pb,0)));padding-left:var(--ldt-checkedfocus-pl,var(--ldt-checked-pl,var(--ldt-normal-pl,0)))}

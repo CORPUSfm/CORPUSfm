@@ -18,7 +18,8 @@
    `aria-busy` carries the same fact to assistive technology. #}
 <div x-data="libraryPage()" :class="{'cfm-catalog-frozen': catalogFailed}" :aria-busy="catalogFailed"
      @cfm-imported.window="load(); loadTagNames()"
-     @cfm-index-batch-done.window="load()" @paste.window="onGlobalPaste($event)"
+     @cfm-index-batch-done.window="_scheduleReconcile(); _refreshIndexSoon()"
+     @cfm-activity.window="onActivity($event.detail)" @paste.window="onGlobalPaste($event)"
      @dragenter.window="onWinDragEnter($event)" @dragover.window="onWinDragOver($event)"
      @dragleave.window="onWinDragLeave($event)" @drop.window="onWinDrop($event)">
 
@@ -43,22 +44,6 @@
       <button type="button" class="cfm-btn" @click="$dispatch('cfm-open-paste')">Paste</button>
       <button type="button" class="cfm-btn cfm-btn--primary" @click="$dispatch('cfm-open-import')">Import</button>
     </div>
-  </div>
-
-  {# Packet 1467: an update that changed what ingestion stores marked these artifacts. The mark is on
-     each record, so this stays until they are re-ingested — dismissing the post-update notice does not
-     clear it. Nothing here starts work on its own. #}
-  <div class="cfm-panel cfm-mb-12 cfm-reingest-bar" id="needs-reingest" role="status"
-       x-show="needsReingest.count > 0" x-cloak>
-    <span><strong x-text="needsReingest.count"></strong>
-      <span x-text="needsReingest.count === 1 ? 'artifact needs' : 'artifacts need'"></span> re-ingestion:
-      an update changed what ingestion stores.<span x-show="needsReingest.no_source > 0"
-        x-text="' ' + needsReingest.no_source + ' without stored source XML can\'t be re-ingested; import those files again.'"></span></span>
-    <span class="cfm-spacer"></span>
-    <button type="button" class="cfm-btn cfm-btn--sm" @click="showNeedsReingest()">Show them</button>
-    <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--primary" x-show="needsReingest.eligible > 0"
-            :disabled="!!reingestBusy" @click="reingestAffected()"
-            x-text="reingestBusy ? 'Queuing…' : 'Re-ingest affected'"></button>
   </div>
 
   {# ── Selection space — box-less. A persistent cue that multi-select happens here:
@@ -110,6 +95,8 @@
                   :title="canExplore ? 'Open the selected in Explorer' : 'Select schema artifacts (a clip / patch / script / calc has no Explorer lens)'" @click="selExplore()">Explore</button>
           <button type="button" class="cfm-btn cfm-btn--sm" :disabled="!canDiff"
                   :title="canDiff ? 'Compare the two' : 'Select exactly 2 diffable schema artifacts'" @click="selDiff()">Diff</button>
+          <button type="button" class="cfm-btn cfm-btn--sm" :disabled="!canCheckout"
+                  :title="canCheckout ? 'Start a checkout with these artifacts as its fixed tracks' : 'Select diffable schema artifacts'" @click="selCheckout()">Check out</button>
           <span class="cfm-tool-sep"></span>
           <button type="button" class="cfm-btn cfm-btn--sm" :disabled="!canPatch"
                   :title="canPatch ? 'Generate an ISV patch (older = baseline)' : 'Select 2 SaveAsXML versions of the same file'" @click="selPatch()">ISV</button>
@@ -129,9 +116,10 @@
           <template x-if="embedderOn">
             <span class="cfm-confirm">
               <span class="cfm-tool-sep"></span>
-              <button type="button" class="cfm-btn cfm-btn--sm" :disabled="!!(!canIndex)"
+              <button type="button" class="cfm-btn cfm-btn--sm" :disabled="!!(!canIndex || indexingAll)"
+                      :aria-busy="indexingAll ? 'true' : 'false'"
                       title="Add the selected artifacts to the search index (enables semantic search — no summaries needed)"
-                      @click="selIndex()" x-text="selIndexLabel"></button>
+                      @click="selIndex()" x-text="indexingAll ? 'Queuing…' : selIndexLabel"></button>
             </span>
           </template>
           <template x-if="summarizerOn">
@@ -226,8 +214,10 @@
           </div>
           <div class="cfm-facet-pills">
             <template x-for="f in allFacets" :key="f.key">
-              <button type="button" class="cfm-pill" :class="facetOn(f) ? 'cfm-pill--on' : ''" @click="facetToggle(f)">
-                <span x-text="f.label"></span><span class="cfm-pill-n" x-text="f.count"></span>
+              <button type="button" class="cfm-pill" :class="facetOn(f) ? 'cfm-pill--on' : ''" @click="facetToggle(f)"
+                      :disabled="!!f.unavailable" :data-index-facet="f.unavailable ? 'pending' : null"
+                      :title="f.unavailable ? 'Available once the search-index status has been read' : null">
+                <span x-text="f.label"></span><span class="cfm-pill-n" x-text="f.unavailable ? '…' : f.count"></span>
               </button>
             </template>
             <p class="cfm-muted" x-show="allFacets.length === 0">No facets yet.</p>
@@ -377,6 +367,8 @@
         </template>
       </div>
 
+      <p class="cfm-muted" x-show="indexFilterWaiting" x-cloak data-index-filter="waiting">Waiting for the search-index status
+        before applying the Indexed / Unindexed filter<span x-show="rows.length"> — showing the last confirmed results</span>.</p>
       <div class="cfm-pagination">
         <button type="button" class="cfm-btn cfm-btn--sm" :disabled="page === 1" @click="page--; load(false)">← Prev</button>
         <span class="cfm-muted" x-text="'Page ' + page + ' of ' + totalPages + ' · ' + total + ' artifact' + (total === 1 ? '' : 's')"></span>
@@ -606,6 +598,23 @@
                     + ') failed on this artifact, so its gap results can\'t be trusted as clean. Re-import to retry.'"></span>
                 </div>
               </template>
+              {# packet 1476: a schema newer than the validated ceiling is READ, not refused — so it must
+                 say so here. The notice comes from the record (no blob load); with it present, zero
+                 gaps is not reported as "Clean". #}
+              <template x-if="!detail.analysis.is_clip && (detail.analysis.schema_compatibility || {}).notice">
+                <div class="cfm-unavailable" role="status" data-health="schema-compatibility">
+                  <p class="cfm-section-h">Schema compatibility — <span class="cfm-badge cfm-badge--warn">not fully validated</span></p>
+                  <span x-text="detail.analysis.schema_compatibility.notice"></span>
+                  <div class="cfm-meta-grid cfm-mt-14">
+                    <span class="cfm-meta-k">Source schema</span>
+                    <span class="cfm-meta-v" x-text="detail.analysis.schema_compatibility.source_schema || '—'"></span>
+                    <span class="cfm-meta-k">Mapping used</span>
+                    <span class="cfm-meta-v" x-text="detail.analysis.schema_compatibility.mapping_schema || '—'"></span>
+                    <span class="cfm-meta-k">Validated through</span>
+                    <span class="cfm-meta-v" x-text="detail.analysis.schema_compatibility.validated_ceiling || '—'"></span>
+                  </div>
+                </div>
+              </template>
               {# ── packet 1080 §4: a stored clip's OWN drift signal (packet 1079). An incoming clip is
                  the only FMXML that comes toward us, so it is where clip-format drift shows up first.
                  Its wording differs from the schema panel on purpose: unrecognised clip content is "no
@@ -674,8 +683,21 @@
                   <p class="cfm-muted cfm-mt-14">CORPUSfm can't fix these in the app. Point your agent at the MCP YAML-adjustment tools — it can propose <code>mappings.yaml</code> / <code>rendering.yaml</code> entries from this artifact's sampled XML.</p>
                 </div>
               </template>
-              <template x-if="!detail.analysis.is_clip && detail.analysis.gap_issues === 0 && detail.analysis.analysis_ok !== false">
+              <template x-if="!detail.analysis.is_clip && detail.analysis.gap_issues === 0 && detail.analysis.analysis_ok !== false && !(detail.analysis.schema_compatibility || {}).notice">
                 <p class="cfm-badge cfm-badge--ok">Clean — no gap issues. Every step ID and reference type present in this artifact maps to a known catalog entry. (Catalog sections a file simply doesn't use are not gaps.)</p>
+              </template>
+              <template x-if="!detail.analysis.is_clip && detail.analysis.gap_issues === 0 && detail.analysis.analysis_ok !== false && (detail.analysis.schema_compatibility || {}).notice">
+                <p class="cfm-badge cfm-badge--warn">No gap issues against the fallback mapping — not a clean result: this schema is newer than CORPUSfm has validated, so content it added may not be detected at all.</p>
+              </template>
+              <template x-if="!detail.analysis.is_clip && (detail.analysis.projection_limits || []).length">
+                <div class="cfm-mt-14" data-health="projection-limits">
+                  <p class="cfm-section-h">Kept in XML, not rendered</p>
+                  <ul>
+                    <template x-for="s in detail.analysis.projection_limits" :key="s">
+                      <li class="cfm-muted" x-text="s"></li>
+                    </template>
+                  </ul>
+                </div>
               </template>
             </div>
 
@@ -834,22 +856,34 @@
           {# Action bar + the single Save / Close footer. The per-item delete (far left)
              and the action buttons appear only for an artifact NOT in the multi-select
              group — a selected item is acted on / deleted from the action space above,
-             so its detail shows just Close / Save. #}
-          <div class="cfm-dialog-ftr">
+             so its detail shows just Close / Save.
+             Two groups (packet 1477): the artifact operations WRAP by the footer's own width, and
+             Close / Save stay together at the trailing edge — at the 820 px wide-dialog ceiling the
+             single nowrap row clipped Save. A confirmation names its operation ("Delete artifact",
+             "De-index"), never a bare "Confirm?". A keyboard activation (click detail 0) moves focus
+             to the destructive confirmation; Cancel returns it to the recreated trigger. #}
+          <div class="cfm-dialog-ftr cfm-dialog-ftr--artifact-detail">
+           <div class="cfm-ftr-secondary">
             <template x-if="!isDetailSelected && !detailConfirmDel">
-              <button type="button" class="cfm-iconbtn" title="Delete this artifact" aria-label="Delete artifact" @click="detailConfirmDel = true">
+              <button type="button" class="cfm-iconbtn" id="detail-delete-trigger" title="Delete this artifact" aria-label="Delete artifact"
+                      @click="detailConfirmDel = true; if ($event.detail === 0) focusAfterSwap('detail-delete-confirm')">
                 <svg class="cfm-i" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10"/></svg>
               </button>
             </template>
             <template x-if="!isDetailSelected && detailConfirmDel">
               <span class="cfm-confirm">
-                <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--danger"
-                        :disabled="!!detailDeleteBusy" @click="detailDeleteOne()">Confirm?</button>
+                <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--danger" id="detail-delete-confirm"
+                        :aria-label="'Delete artifact ' + (detailOrig.name || detail.identity.file_name || '')"
+                        :disabled="!!detailDeleteBusy" @click="detailDeleteOne()">Delete artifact</button>
                 <button type="button" class="cfm-btn cfm-btn--sm"
-                        :disabled="!!detailDeleteBusy" @click="detailConfirmDel = false">Cancel</button>
+                        :disabled="!!detailDeleteBusy" @click="detailConfirmDel = false; focusAfterSwap('detail-delete-trigger')">Cancel</button>
               </span>
             </template>
             <button type="button" class="cfm-btn cfm-btn--sm" x-show="!isDetailSelected" @click="detailExplore()">Explore</button>
+            {# Check out (packet 1472): the same label and `diff` eligibility as the selection toolbar; opens
+               the Work creation form with this artifact preselected — nothing is created here. #}
+            <button type="button" class="cfm-btn cfm-btn--sm" x-show="!isDetailSelected && detailCanCheckout"
+                    title="Start a checkout with this artifact as its first track" @click="detailCheckout()">Check out</button>
             {# Two downloads (packets 1034 + 1226): the portable artifact — ONE document carrying the
                notes/memory/tags, the step catalog and the payload, served as `<name>.artifact.zip` —
                and the raw text file (a deliverable's clip/patch/script/calc, or a schema artifact's
@@ -860,25 +894,26 @@
                :href="dlUrl('raw')" :title="'Download the raw .' + rawExt + ' (zipped)'" x-text="'.' + rawExt"></a>
             <button type="button" class="cfm-btn cfm-btn--sm"
                     x-show="!isDetailSelected && detailIndexConfigured && detailIndexKnown && detail.content.indexable"
-                    :disabled="!!detailIndexBusy"
+                    :disabled="!!detailIndexBusy" :aria-busy="detailIndexBusy ? 'true' : 'false'"
                     :title="detailIndexed ? 'Refresh this artifact in the search index' : 'Add this artifact to the search index (enables semantic search — no summaries needed)'"
-                    @click="detailIndex()" x-text="detailIndexed ? 'Reindex' : 'Index'"></button>
+                    @click="detailIndex()" x-text="detailIndexBusy ? 'Queuing…' : (detailIndexed ? 'Reindex' : 'Index')"></button>
             {# De-index: per-artifact-addressed. For a SCHEMA artifact it's file-level (one index per file,
                packet 1010); for a DELIVERABLE (fmClip/fmScript/fmCalc, packet 1042) it's per-record —
                either way the deindex_artifact route is per-uuid. Confirm-gated (destructive), shown only
                when the record actually has an index to remove. #}
             <template x-if="!isDetailSelected && detailIndexConfigured && detailIndexKnown && detail.content.indexable && detailIndexed && !detailConfirmDeindex">
-              <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--danger"
+              <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--danger" id="detail-deindex-trigger"
                       :disabled="!!detailIndexBusy"
                       title="Remove this artifact from the search index (immediate)"
-                      @click="detailConfirmDeindex = true">De-index</button>
+                      @click="detailConfirmDeindex = true; if ($event.detail === 0) focusAfterSwap('detail-deindex-confirm')">De-index</button>
             </template>
             <template x-if="!isDetailSelected && detailIndexConfigured && detailIndexKnown && detail.content.indexable && detailIndexed && detailConfirmDeindex">
               <span class="cfm-confirm">
-                <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--danger"
-                        :disabled="!!detailDeindexBusy" @click="detailDeindex()">Confirm?</button>
+                <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--danger" id="detail-deindex-confirm"
+                        :aria-label="'De-index ' + (detailOrig.name || detail.identity.file_name || '') + ' from the search index'"
+                        :disabled="!!detailDeindexBusy" @click="detailDeindex()">De-index</button>
                 <button type="button" class="cfm-btn cfm-btn--sm"
-                        :disabled="!!detailDeindexBusy" @click="detailConfirmDeindex = false">Cancel</button>
+                        :disabled="!!detailDeindexBusy" @click="detailConfirmDeindex = false; focusAfterSwap('detail-deindex-trigger')">Cancel</button>
               </span>
             </template>
             <button type="button" class="cfm-btn cfm-btn--sm"
@@ -897,11 +932,13 @@
                     @click="detailReingest()" x-text="detailReingestBusy ? 'Queuing…' : 'Re-ingest'"></button>
             <span id="detail-reingest-why" class="cfm-muted"
                   x-show="!isDetailSelected && detail.content.is_schema && !detail.content.has_source">Re-ingest needs this artifact's stored source XML, which it doesn't have. Import the file again to refresh it.</span>
-            <span class="cfm-spacer"></span>
             <span id="detail-reingest-status" role="status" x-show="!!detailReingestStatus" x-text="detailReingestStatus"
                   :class="detailReingestFailed ? 'cfm-inline-error' : 'cfm-muted'"></span>
+           </div>
+           <div class="cfm-ftr-primary">
             <button type="button" class="cfm-btn cfm-btn--sm" @click="closeDetail()">Close</button>
             <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--primary" :disabled="!detailDirty" @click="saveAll()">Save</button>
+           </div>
           </div>
         </div>
       </template>
@@ -1194,7 +1231,6 @@ function libraryPage() {
     facetTags:     [],
     facetSys:      [],
     facetUntagged: 0,
-    needsReingest: { count: 0, eligible: 0, no_source: 0 },   // packet 1467
     filterOpen:    false,
     // Bulk Tag dialog (packet 1280). tagAdjustBusy is this operation's OWN in-flight flag.
     tagDlg: false, tagAddInput: '', tagRemoveStaged: [], tagAdjustBusy: false, tagDlgErr: '',
@@ -1238,6 +1274,25 @@ function libraryPage() {
     merging:   false,  // a synchronous merge POST is in flight (drives the progress bar)
     downloadBusy: false,  // a multi-item download-bundle POST is streaming (packet 1063)
     reingestBusy: false,  // a bulk re-ingest enqueue is in flight (packet 1063 D)
+
+    // Search-index status, applied independently of the rows (published snapshot only — the list and
+    // drawer never wait on the index). indexState: 'unknown' until a snapshot is confirmed · 'known' · 'off'.
+    indexState:   'unknown',
+    indexGen:     null,
+    indexEmbedderOn: false,
+    indexMap:     {},          // uuid → true/false, last CONFIRMED value; a failed refresh never clears it
+    indexFilterWaiting: false, // an Indexed/Unindexed filter is selected but no snapshot is confirmed yet
+    _statusSeq:   0,
+    _statusTimer: null,
+    _statusRetryMs: 0,
+    _soonLeft:    0,
+    _loadSeq:     0,
+    _reconcileTimer: null,
+    _reconcileFacets: false,
+    _actInFlight: {},
+    get indexFiltersReady() { return this.indexState === 'known'; },
+    _isIndexFacet(name) { return name === 'indexed' || name === 'unindexed'; },
+    get _indexFilterSelected() { return this.selSys.some(t => this._isIndexFacet(t)); },
 
     // Detail pop-over
     detailOpen:    false,
@@ -1333,7 +1388,8 @@ function libraryPage() {
       if (this.facetUntagged > 0 || this.untagged)
         out.push({ key: 'untagged', label: 'Untagged', count: this.facetUntagged, kind: 'untagged' });
       for (const f of this.facetSys)
-        out.push({ key: 'sys:' + f.name, label: this.sysLabel(f.name), raw: f.name, count: f.count, kind: 'sys' });
+        out.push({ key: 'sys:' + f.name, label: this.sysLabel(f.name), raw: f.name, count: f.count, kind: 'sys',
+                   unavailable: this._isIndexFacet(f.name) && !this.indexFiltersReady });
       for (const f of this.facetTags)
         out.push({ key: 'tag:' + f.name, label: f.name, raw: f.name, count: f.count, kind: 'tag' });
       return out;
@@ -1344,6 +1400,7 @@ function libraryPage() {
       return this.selTags.includes(f.raw);
     },
     facetToggle(f) {
+      if (f.unavailable) return;
       if (f.kind === 'untagged') { this.untagged = !this.untagged; this.page = 1; this.load(); }
       else if (f.kind === 'sys') { this.toggleSys(f.raw); }
       else { this.toggleTag(f.raw); }
@@ -1484,6 +1541,15 @@ function libraryPage() {
       const r = this._selRows();
       return r.length === 2 && r.every(s => this._hasCap(s, 'diff'));
     },
+    // Checkout (packet 1423): one fixed track per selected comparable artifact.
+    get canCheckout() {
+      const r = this._selRows();
+      return r.length > 0 && r.every(s => this._hasCap(s, 'diff'));
+    },
+    selCheckout() {
+      if (!this.canCheckout) return;
+      window.location = '{{ url_prefix }}/work/new?artifacts=' + encodeURIComponent(this._selRows().map(s => s.uuid).join(','));
+    },
     // Patch generation = exactly 2 SaveAsXML of the same file (positive identity + pairing,
     // NOT the patch_ops capability — that gates applying an existing patch). _isSaveas is now a
     // positive check, so fmScript/fmCalc no longer leak in (packet 040).
@@ -1499,7 +1565,9 @@ function libraryPage() {
       const addon  = r.find(s => s.is_addon || s.artifact_type === 'AddonXML');
       return !!(saveas && addon && saveas.root_uuid && saveas.root_uuid === addon.root_uuid);
     },
-    _isIndexed(s) { return (s.system_tags || []).includes('indexed'); },
+    // Index badges come from the published membership snapshot, applied by record UUID (indexMap) — never
+    // inferred from a missing tag. An artifact absent from the map is UNKNOWN and its badge stays blank.
+    _isIndexed(s) { return this.indexMap[s.uuid] === true; },
     // packet 075: is this artifact queued/running for index / summarize? (live overlay from the
     // enrich-queue poll in $store.queue — durable badge stays "reality", this only colors "in flight").
     _indexPending(s)     { const p = this.$store.queue && this.$store.queue.pending; return !!(p && p.index && p.index[s.uuid]); },
@@ -1633,37 +1701,12 @@ function libraryPage() {
       finally { this.downloadBusy = false; }
     },
 
-    // Packet 1467: the durable "needs re-ingestion" count and its explicit bulk action.
-    async loadNeedsReingest() {
-      try {
-        const r = await fetch('/api/artifacts/needs-reingest', { cache: 'no-store' });
-        const d = await r.json();
-        if (d && d.ok) this.needsReingest = { count: d.count || 0, eligible: d.eligible || 0, no_source: d.no_source || 0 };
-      } catch (_) {}
-    },
-    showNeedsReingest() {
-      if (!this.selSys.includes('needs-reingest')) this.selSys.push('needs-reingest');
-      this.page = 1; this.load();
-    },
+    // Packet 1467/1478: the sole re-ingestion prompt is the shell's post-update notice; this page
+    // keeps only the Needs re-ingestion filter and the detail badge.
     needsReingestWhy() {
       const c = (this.detail && this.detail.content) || {};
       const v = c.reingest_required && c.reingest_required !== 'update' ? 'The update to ' + c.reingest_required : 'An update';
-      return v + ' changed what ingestion stores; this artifact was stored before it.'
-        + (c.has_source ? '' : ' Its source XML isn\'t stored: import the file again.');
-    },
-    async reingestAffected() {
-      if (this.reingestBusy) return;
-      this.reingestBusy = true;
-      try {
-        const r = await fetch('/api/artifacts/reingest-bulk', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ scope: 'needs_reingest' }),
-        });
-        const d = await r.json();
-        if (!r.ok || d.ok === false) { window.cfmNotify.error(d.error || 'Re-ingest failed.'); return; }
-        window.cfmNotify.info(reingestAffectedMessage(d));
-      } catch (e) { window.cfmNotify.error(String(e)); }
-      finally { this.reingestBusy = false; this.loadNeedsReingest(); }
+      return v + ' changed what ingestion stores; this artifact was stored before it.';
     },
 
     // Bulk re-ingest of a selection (packet 1063 D): server-side enqueue, eligibility-filtered
@@ -1686,6 +1729,12 @@ function libraryPage() {
         window.cfmNotify.info(msg + (extra.length ? ' (' + extra.join('; ') + ')' : '') + '.');
       } catch (e) { window.cfmNotify.error(String(e)); }
       finally { this.reingestBusy = false; }
+    },
+
+    // A confirmation pair REPLACES its trigger (x-if), so focus would fall to <body>. Move it to the
+    // control that now stands in the same place once Alpine has rendered it (packet 1477).
+    focusAfterSwap(id) {
+      this.$nextTick(() => { const el = document.getElementById(id); if (el) el.focus(); });
     },
 
     // Delete the single artifact open in the detail pop-over (far-left trash, unselected only).
@@ -1741,26 +1790,48 @@ function libraryPage() {
     // fires `cfm-index-batch-done` → this page reloads its badges. Selection clears immediately.
     async _kickBatch(url, body, kind, total) {
       this.taskError = '';
+      // Immediate feedback in the existing typed notification stack; the same key turns into the outcome.
+      const note = window.cfmNotify.progress('Queuing ' + kind + '…');
+      const plural = n => n + ' artifact' + (n === 1 ? '' : 's');
       try {
         const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
                                      body: JSON.stringify(body) });
         const d = await r.json();
-        if (!d.ok) { this.taskError = d.error || 'Failed to enqueue.'; window.cfmNotify.error(this.taskError); return false; }
-        const where = d.position > 1 ? (' (position ' + d.position + ' in the queue)') : '';
-        window.cfmNotify.success('Queued ' + kind + where + '.');
+        if (!d.ok) {
+          this.taskError = d.error || 'Failed to enqueue.';
+          window.cfmNotify.error(this.taskError, { key: note.key });
+          if ((d.queued || 0) && this.$store.queue) this.$store.queue.refresh();
+          return false;
+        }
+        const parts = [];
+        if (d.queued) parts.push(plural(d.queued) + ' queued for ' + kind);
+        if (d.already_queued) parts.push(d.already_queued + ' already queued');
+        if (d.skipped) parts.push(d.skipped + " skipped (can't be " + (kind === 'summarize' ? 'summarized' : 'indexed') + ')');
+        const msg = (parts.length ? parts.join('; ') : 'Nothing queued') + ' — see Queue.';
+        if (d.queued) window.cfmNotify.success(msg, { key: note.key });
+        else window.cfmNotify.info(msg, { key: note.key });
         if (this.$store.queue) this.$store.queue.refresh();
         return true;
-      } catch (e) { this.taskError = String(e); return false; }
+      } catch (e) {
+        // The request may have reached the server; retrying is safe because live work is deduplicated.
+        this.taskError = 'Could not confirm the request (' + String(e) + '). Some work may already be queued — retrying is safe.';
+        window.cfmNotify.error(this.taskError, { key: note.key });
+        return false;
+      }
     },
     // Index (or reindex/refresh) the selected schema artifacts — indexing is idempotent, so this
     // covers both first-time index and a refresh of an already-indexed one (packet 1006).
+    // indexingAll is set before the first await: a repeated click while pending sends nothing.
     async selIndex() {
-      const todo = this._selRows().filter(s => s.indexable);
-      if (!todo.length) return;
+      if (this.indexingAll) return;
+      const uuids = this._selRows().filter(s => s.indexable).map(s => s.uuid);
+      if (!uuids.length) return;
       const kind = this.selIndexLabel.toLowerCase();
-      const ok = await this._kickBatch('/api/indexed/index-batch',
-                            { uuids: todo.map(s => s.uuid) }, kind, todo.length);
-      if (ok) this.clearSel();
+      this.indexingAll = true;
+      try {
+        const ok = await this._kickBatch('/api/indexed/index-batch', { uuids }, kind, uuids.length);
+        if (ok) this.clearSel();
+      } finally { this.indexingAll = false; }
     },
     // Generate AI summaries for the selected artifacts — same single-flight batch + chip as
     // indexing, but gated on the summary provider (D3). One chat call per object, interruptible.
@@ -1885,7 +1956,6 @@ function libraryPage() {
       if (p.get('job_uuid')) this.jobUuid = p.get('job_uuid');
       if (p.get('q')) this.search = p.get('q');
       if (p.get('sys')) this.selSys = p.get('sys').split(',').map(t => t.trim()).filter(Boolean);
-      this.loadNeedsReingest();
       await Promise.all([this.load(), this.loadTagNames()]);
       const m = (window.location.hash || '').match(/^#detail=(.+)$/);
       if (m) this.openDetail(decodeURIComponent(m[1]));
@@ -1894,6 +1964,8 @@ function libraryPage() {
 
     destroy() {
       if (this._refreshTimer) { clearInterval(this._refreshTimer); this._refreshTimer = null; }
+      if (this._statusTimer) { clearTimeout(this._statusTimer); this._statusTimer = null; }
+      if (this._reconcileTimer) { clearTimeout(this._reconcileTimer); this._reconcileTimer = null; }
       if (this._visHandler) { document.removeEventListener('visibilitychange', this._visHandler); this._visHandler = null; }
     },
 
@@ -1914,24 +1986,29 @@ function libraryPage() {
       this.detailConfirmDeindex = false;
       this.detailIndexKnown = false;
       this.detailIndexError = false;
+      this.detailIndexed = false;
+      this.detailIndexConfigured = !!this.indexEmbedderOn;
       try { window.location.hash = 'detail=' + encodeURIComponent(uuid); } catch (_) {}
+      const opened = (typeof performance !== 'undefined') ? performance.now() : 0;
+      // Index status never gates the drawer: seed it from the published snapshot, then let the
+      // authoritative per-artifact check refine it whenever it lands (it may wait on an index write).
+      this._seedDetailIndex(uuid);
+      this._loadDetailIndex(uuid);
       try {
-        // The five endpoints are independent — fetch them in PARALLEL (audit #1); the pop-over
+        // The detail endpoints are independent — fetch them in PARALLEL (audit #1); the pop-over
         // shows as soon as the detail payload lands, the rest fill their tabs as they resolve.
         const enc = encodeURIComponent(uuid);
         const j = (p) => fetch(p).then(r => r.json()).catch(() => null);
-        const [d, id, gd, td] = await Promise.all([
+        const [d, gd, td] = await Promise.all([
           fetch('/api/library/artifacts/' + enc).then(r => r.json()),
-          fetch('/api/indexed/check?uuid=' + enc)
-            .then(async r => ({ ok: r.ok, body: await r.json().catch(() => null) }))
-            .catch(() => ({ ok: false, body: null })),
           j('/api/library/git-registrations'),
           j('/api/library/artifacts/' + enc + '/git-target'),
         ]);
+        if (this.detailUuid !== uuid || !this.detailOpen) return;   // the user moved on
         d.identity   = d.identity   || {};
         d.provenance = d.provenance || {};
         d.content    = d.content    || {};
-        d.analysis   = d.analysis   || { gap_issues: 0, gap_unmapped: [], gap_step_ids: [], gap_ref_types: [], analyzer_incomplete: [], analysis_ok: true };
+        d.analysis   = d.analysis   || { gap_issues: 0, gap_unmapped: [], gap_step_ids: [], gap_ref_types: [], analyzer_incomplete: [], analysis_ok: true, schema_compatibility: {}, projection_limits: [] };
         this.detail     = d;
         this.detailOrig = { name: d.name || '', description: d.description || '', memory: d.memory || '' };
         // Seed tags from the gallery row / selection snapshot (or the detail payload if present).
@@ -1940,29 +2017,152 @@ function libraryPage() {
         this.detailTags = tags; this.detailTagsDraft = tags.join(', '); this.detailTagsOrig = this.detailTagsDraft;
         // Summarized state (packet 051) — reliable has_summaries from the row → contextual button label.
         this.detailSummarized = !!(row && row.has_summaries) || !!(d.content && d.content.has_summaries);
-        // Search-index status for this artifact (drives the index buttons below).
-        const idBody = id && id.body;
-        if (id && id.ok && idBody && !idBody.error) {
-          this.detailIndexConfigured = !!idBody.configured;
-          this.detailIndexed = !!idBody.indexed;
-          this.detailIndexKnown = true;
-        } else {
-          this.detailIndexConfigured = !!(idBody && idBody.configured);
-          this.detailIndexed = false;
-          this.detailIndexError = true;
-        }
         // History + Related are LAZY (packet 085 U3d) — loaded on first tab open, not here.
         // Git destinations for the Export tab + this artifact's OWN stored target.
         this.detailRegs = (gd && gd.registrations) || [];
         this.exportReg = ''; this.exportRepo = ''; this.exportMsg = '';
         if (td && td.registration) { this.exportReg = td.registration; this.exportRepo = td.repo || ''; }
         else if (this.detailRegs.length === 1) this.exportReg = this.detailRegs[0].name;
-      } catch (e) {
-        this.taskError = String(e);
-        this.detailOpen = false;
-      } finally {
         this.detailLoading = false;
+        this._markTiming('drawerVisible', opened);
+      } catch (e) {
+        if (this.detailUuid === uuid) { this.taskError = String(e); this.detailOpen = false; }
+      } finally {
+        if (this.detailUuid === uuid) this.detailLoading = false;
       }
+    },
+
+    // The drawer's search-index line from the published snapshot, when it holds this artifact. Known
+    // here means CONFIRMED membership; absent stays blank (never "Not indexed").
+    _seedDetailIndex(uuid) {
+      if (this.indexState === 'known' && this.indexEmbedderOn && (uuid in this.indexMap)) {
+        this.detailIndexConfigured = true;
+        this.detailIndexed = this.indexMap[uuid] === true;
+        this.detailIndexKnown = true;
+      }
+    },
+    // The authoritative per-artifact check (packet 1416), applied on its own schedule and only to the
+    // artifact still open. A failure keeps a status already confirmed from the snapshot.
+    async _loadDetailIndex(uuid) {
+      let res;
+      try {
+        const r = await fetch('/api/indexed/check?uuid=' + encodeURIComponent(uuid));
+        res = { ok: r.ok, body: await r.json().catch(() => null) };
+      } catch (_) { res = { ok: false, body: null }; }
+      if (this.detailUuid !== uuid || !this.detailOpen) return;
+      const b = res.body;
+      if (res.ok && b && !b.error) {
+        this.detailIndexConfigured = !!b.configured;
+        this.detailIndexed = !!b.indexed;
+        this.detailIndexKnown = true;
+        this.detailIndexError = false;
+        if (b.configured) this.indexMap = Object.assign({}, this.indexMap, { [uuid]: !!b.indexed });
+      } else if (!this.detailIndexKnown) {
+        this.detailIndexConfigured = !!(b && b.configured);
+        this.detailIndexed = false;
+        this.detailIndexError = true;
+      }
+    },
+
+    // ── Timing (time to first row · drawer visible · fresh badges, measured separately) ──
+    _markTiming(name, since) {
+      try {
+        const t = window.cfmArtifactsTiming = window.cfmArtifactsTiming || {};
+        const now = performance.now();
+        if (name === 'drawerVisible') t.drawerVisible = now - (since || now);
+        else if (t[name] == null) t[name] = now;
+        performance.mark('cfm-artifacts:' + name);
+      } catch (_) {}
+    },
+
+    // ── Search-index status: cache-only, applied in place by record UUID ─────────
+    // Rows built against a CONFIRMED snapshot carry the indexed/unindexed tags; fold them into the map.
+    // Rows built while the status was unknown change nothing — the last confirmed badges stay.
+    _applyListIndex(d, rows) {
+      if (d.index_status !== 'known') return;
+      const m = Object.assign({}, this.indexMap);
+      for (const r of rows) {
+        const t = r.system_tags || [];
+        if (t.includes('indexed')) m[r.uuid] = true;
+        else if (t.includes('unindexed')) m[r.uuid] = false;
+      }
+      this.indexMap = m;
+    },
+    async _fetchIndexStatus(refresh = false) {
+      const seq = ++this._statusSeq;
+      const uuids = this.rows.map(r => r.uuid);
+      if (this.detailOpen && this.detailUuid && !uuids.includes(this.detailUuid)) uuids.push(this.detailUuid);
+      let d = null;
+      try {
+        const r = await fetch('/api/library/index-status?' + new URLSearchParams({
+          uuids: uuids.join(','), refresh: refresh ? 'true' : 'false' }), { cache: 'no-store' });
+        d = r.ok ? await r.json() : null;
+      } catch (_) { d = null; }
+      if (seq !== this._statusSeq) return;        // a newer status read superseded this one
+      if (!d || d.state === 'unknown') { this._retryIndexStatus(); return; }   // keep last confirmed badges
+      this._statusRetryMs = 0;
+      const wasReady = this.indexFiltersReady;
+      const genChanged = this.indexGen !== null && d.generation !== this.indexGen;
+      this.indexEmbedderOn = !!d.embedder_on;
+      if (d.state === 'off') { this.indexState = 'off'; this.indexGen = null; return; }
+      this.indexState = 'known';
+      this.indexGen = d.generation;
+      const have = new Set(d.indexed || []);
+      const m = Object.assign({}, this.indexMap);
+      for (const u of uuids) m[u] = have.has(u);
+      this.indexMap = m;
+      if (this.rows.length) this._markTiming('badgesFresh');
+      if (this.detailOpen && this.detailUuid && !this.detailIndexKnown) this._seedDetailIndex(this.detailUuid);
+      // A first or newer snapshot changes what an Indexed/Unindexed filter (and its counts) means:
+      // reconcile the view in place against it.
+      if (!wasReady || (genChanged && this._indexFilterSelected)) this._scheduleReconcile(true);
+    },
+    _retryIndexStatus() {
+      if (this._statusTimer) return;
+      this._statusRetryMs = Math.min(10000, this._statusRetryMs ? this._statusRetryMs * 2 : 1000);
+      this._statusTimer = setTimeout(() => { this._statusTimer = null; this._fetchIndexStatus(); }, this._statusRetryMs);
+    },
+    // Queue work that may change membership just finished: wake the worker, then re-read a few times
+    // until the published generation moves (or stop quietly — the 7 s refresh still runs).
+    _refreshIndexSoon() {
+      const gen = this.indexGen;
+      this._soonLeft = 4;
+      const step = async (refresh) => {
+        await this._fetchIndexStatus(refresh);
+        if (this.indexGen !== gen || --this._soonLeft <= 0) return;
+        setTimeout(() => step(false), 1500);
+      };
+      step(true);
+    },
+
+    // ── Queue-driven reconciliation (the ONE shared Queue poll) ────────────────
+    // Each durable record that leaves the in-flight set (finished, failed or gone) may have added,
+    // removed or changed catalog rows; one debounced in-place refresh follows. A record carrying a
+    // reliable artifact UUID and an index-affecting step also asks for a fresh index status.
+    onActivity(d) {
+      const src = (d && d.activity_sources) || {};
+      if (src.durable && src.durable.ok === false) return;       // not observed this tick: infer nothing
+      const now = {};
+      for (const r of (d && d.activity) || []) {
+        if (r.ephemeral === false && (r.status === 'running' || r.status === 'queued')) now[r.id] = r;
+      }
+      let catalog = false, index = false;
+      for (const id of Object.keys(this._actInFlight)) {
+        if (now[id]) continue;
+        const r = this._actInFlight[id];
+        catalog = true;
+        const steps = [r.current].concat(r.steps || []);
+        if (r.uuid && steps.some(x => x === 'index' || x === 'deindex' || x === 'reingest' || x === 'ingest')) index = true;
+      }
+      this._actInFlight = now;
+      if (catalog) this._scheduleReconcile();
+      if (index) this._refreshIndexSoon();
+    },
+    // Debounced; an owed facet refresh survives a skipped tick (the interval tick then carries it).
+    _scheduleReconcile(withFacets = false) {
+      if (withFacets) this._reconcileFacets = true;
+      if (this._reconcileTimer) return;
+      this._reconcileTimer = setTimeout(() => { this._reconcileTimer = null; this._refreshTick(); }, 300);
     },
 
     // History tab (packet 085 U3d): lazy — the /history read fires only on first tab open.
@@ -2232,6 +2432,12 @@ function libraryPage() {
       };
     },
     detailExplore() { this.openExplorer(this._detailRow()); this.closeDetail(); },
+    get detailCanCheckout() { return !!(this.detail && (this.detail.capabilities || []).includes('diff')); },
+    detailCheckout() {
+      if (!this.detailCanCheckout) return;
+      if (this.detailDirty && !window.confirm('This artifact has unsaved changes. Leave without saving them?')) return;
+      window.location = '{{ url_prefix }}/work/new?artifacts=' + encodeURIComponent(this.detailUuid);
+    },
     async detailGitExport() {
       if (!this.exportReg) return;
       this.exportBusy = true; this.exportMsg = '';
@@ -2258,9 +2464,13 @@ function libraryPage() {
     // the selection, so it participates in the one app-wide lock + global chip. Optimistically
     // reflect the new state; the chip's completion event reloads the badges.
     async detailIndex() {
-      if (!this.detail) return;
-      const ok = await this._kickBatch('/api/indexed/index-batch', { uuids: [this.detailUuid] }, 'index', 1);
-      if (ok) this.detailIndexed = true;
+      if (!this.detail || this.detailIndexBusy) return;
+      const uuid = this.detailUuid;
+      this.detailIndexBusy = true;
+      try {
+        const ok = await this._kickBatch('/api/indexed/index-batch', { uuids: [uuid] }, 'index', 1);
+        if (ok && this.detailUuid === uuid) this.detailIndexed = true;
+      } finally { this.detailIndexBusy = false; }
     },
     // Per-artifact-addressed de-index (packet 1010): immediate (not queued) — removes the artifact's
     // FILE from the index (one index per file). Confirm-gated in the footer.
@@ -2273,6 +2483,7 @@ function libraryPage() {
         const d = await r.json();
         if (d.ok) {
           this.detailIndexed = false;
+          this.indexMap = Object.assign({}, this.indexMap, { [uuid]: false });   // the server confirmed it
           this.detailConfirmDeindex = false;   // only on success — a failure keeps Confirm for a retry
           window.cfmNotify.success(`Removed ${d.deleted} vector(s) for ${d.file_name}.`);
           window.dispatchEvent(new CustomEvent('cfm-index-batch-done'));   // refresh the card badges
@@ -2374,10 +2585,13 @@ function libraryPage() {
       // Pagination/sort-only reloads pass withFacets=false (audit #2): the facet vocabulary
       // doesn't change, so the server skips computing it; the UI keeps the ones it has.
       const params = this._listParams(withFacets);
+      // Only the newest foreground load may land: a response for a view the user has left is dropped.
+      const seq = ++this._loadSeq;
       try {
         this.loading = true;
         const r = await fetch('/api/library/artifacts?' + params);
         const d = await r.json();
+        if (seq !== this._loadSeq) return;
         this._applyCatalogCondition(d);
         if (d.unavailable) {
           // App responded, but the catalog has no answer to give — a named backend (storage/FM) is
@@ -2387,23 +2601,37 @@ function libraryPage() {
           return;
         }
         this.unavailable = false; this.unavailReason = '';
-        this.rows    = d.rows || [];
-        this.total   = d.total || 0;
-        this.hasMore = !!d.has_more;
-        this._rowsSig = JSON.stringify(this.rows);   // baseline for the live-refresh diff (packet 1039)
-        for (const s of this.rows) if (this.selected.includes(s.uuid)) this.selData[s.uuid] = s;
-        const f = d.facets || {};
-        if (Object.keys(f).length) {
-          this.facetTags     = f.tags || [];
-          this.facetSys      = f.system_tags || [];
-          this.facetUntagged = f.untagged || 0;
+        this._applyFacets(d.facets);
+        // An Indexed/Unindexed filter with no confirmed snapshot has no honest page to show yet: keep
+        // the last valid result and say so; the first confirmed status reconciles it in place.
+        this.indexFilterWaiting = !!d.index_filter_unavailable;
+        if (!this.indexFilterWaiting) {
+          this.rows    = d.rows || [];
+          this.total   = d.total || 0;
+          this.hasMore = !!d.has_more;
+          this._rowsSig = JSON.stringify(this.rows);   // baseline for the live-refresh diff (packet 1039)
+          for (const s of this.rows) if (this.selected.includes(s.uuid)) this.selData[s.uuid] = s;
+          this._applyListIndex(d, this.rows);
+          if (this.rows.length) {
+            this._markTiming('firstRow');
+            if (d.index_status === 'known') this._markTiming('badgesFresh');
+          }
         }
+        this._fetchIndexStatus();
       } catch(_) {
+        if (seq !== this._loadSeq) return;
         // The fetch itself failed → the CORPUSfm app/network is unreachable (distinct from storage).
         this.unavailable = true; this.unavailReason = 'server';
         this.rows = []; this.total = 0; this.hasMore = false;
       }
-      finally { this.loading = false; }
+      finally { if (seq === this._loadSeq) this.loading = false; }
+    },
+    _applyFacets(f) {
+      f = f || {};
+      if (!Object.keys(f).length) return;
+      this.facetTags     = f.tags || [];
+      this.facetSys      = f.system_tags || [];
+      this.facetUntagged = f.untagged || 0;
     },
 
     // ── Live catalog refresh (packet 1039) ────────────────────────────────────
@@ -2421,30 +2649,44 @@ function libraryPage() {
       this._visHandler = () => { if (document.visibilityState === 'visible') this._refreshTick(); };
       document.addEventListener('visibilitychange', this._visHandler);
     },
-    async _refreshTick() {
+    // Returns true when a refresh ran (or was discarded as superseded), false when it was skipped, so
+    // a queue-driven reconcile that could not run now is carried by the next interval tick.
+    async _refreshTick(opts = {}) {
       // Skip while the user is mid-interaction or a foreground fetch/mutation is running — a silent
       // background refetch must never fight the user or race a write. document.hidden pauses it while
       // the tab is backgrounded (cheaper, and avoids a surprise offset shift on return).
       if (this._refreshBusy || this.loading || this.merging || this.indexingAll
-          || this.dragActive || document.hidden) return;
+          || this.dragActive || document.hidden) return false;
       this._refreshBusy = true;
+      // Facets normally stay off (the foreground load owns the vocabulary); a reconcile owed by queue
+      // work or a newly confirmed index snapshot asks for them so counts update in place.
+      const withFacets = !!(opts.withFacets || this._reconcileFacets);
+      const key = this._listParams(false).toString();
+      const seq = this._loadSeq;
       try {
-        // facets off: the vocabulary rarely changes and the foreground load already owns it; a silent
-        // tick just wants the current page's rows.
-        const r = await fetch('/api/library/artifacts?' + this._listParams(false), { cache: 'no-store' });
+        const r = await fetch('/api/library/artifacts?' + this._listParams(withFacets), { cache: 'no-store' });
         const d = await r.json();
+        // The user changed filter/sort/page (or a foreground load started) while this was in flight.
+        if (seq !== this._loadSeq || key !== this._listParams(false).toString()) return true;
         this._applyCatalogCondition(d);
-        if (d.unavailable) { this._refreshRetrying(d.reason || 'storage'); return; }
+        if (d.unavailable) { this._refreshRetrying(d.reason || 'storage'); return true; }
         // Recovered (or steady) — clear any retrying banner, then reconcile only on a real change.
         this.unavailable = false; this.unavailReason = '';
+        if (withFacets) { this._applyFacets(d.facets); this._reconcileFacets = false; }
+        this.indexFilterWaiting = !!d.index_filter_unavailable;
+        if (this.indexFilterWaiting) return true;   // keep the last valid filtered page
         this.total   = d.total || 0;      // scalars: cheap, no flicker — always current
         this.hasMore = !!d.has_more;
-        // Packet 1467: re-ingests clear the count as they commit. New stale artifacts only appear after
-        // an update and restart, which reloads the page, so a zero count needs no polling.
-        if (this.needsReingest.count > 0) this.loadNeedsReingest();
         const incoming = d.rows || [];
+        // Deletions emptied the page the user is on: step back to the last page that has rows.
+        if (!incoming.length && this.total > 0 && this.page > 1) {
+          this.page = Math.max(1, Math.ceil(this.total / this.perPage));
+          this._scheduleReconcile();
+          return true;
+        }
+        this._applyListIndex(d, incoming);
         const sig = JSON.stringify(incoming);
-        if (sig === this._rowsSig) return;   // identical page → don't touch the DOM (no flicker/scroll jump)
+        if (sig === this._rowsSig) return true;   // identical page → don't touch the DOM (no flicker/scroll jump)
         this._rowsSig = sig;
         // :key="uuid" in the x-for keys the DOM by record, so a keyed reassign reuses nodes for
         // unchanged rows (no flicker) and only adds/removes/patches what actually differs.
@@ -2452,11 +2694,13 @@ function libraryPage() {
         // Re-map selection snapshots by uuid (never by index): a deleted/reordered row must not
         // silently reselect a different record. `selected` (uuids) is untouched, so it survives.
         for (const s of this.rows) if (this.selected.includes(s.uuid)) this.selData[s.uuid] = s;
+        if (d.index_status !== 'known') this._fetchIndexStatus();
       } catch (_) {
         // A transient fetch failure (storage blip / proxy reload) must NOT flash "no artifacts":
         // keep the last good page and show the existing retrying affordance until it recovers.
         this._refreshRetrying('server');
       } finally { this._refreshBusy = false; }
+      return true;
     },
     // Outage during a background tick: mark retrying WITHOUT wiping the last good rows (unlike the
     // foreground load(), which has no prior page to keep). The banner rides above the last good

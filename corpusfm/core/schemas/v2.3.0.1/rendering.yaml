@@ -1,0 +1,59 @@
+# FM script step rendering catalog — DELTA for FMSaveAsXML v2.3.0.1 (FileMaker Pro 26.1.1).
+#
+# `inherits: 2.3.0.0` deep-merges these onto the v2.3.0.0 rendering catalog. Packet 1478-01: templates
+# for the two by-name steps, read from the measured parameter shapes only. Every text-bearing node of
+# those shapes is consumed by a param, so nothing falls through to residue; an option FileMaker did
+# not export in the captured sample is not invented here.
+inherits: "2.3.0.0"
+schema_version: "2.3.0.1"
+
+script_steps:
+  238:
+    # Measured on 26.1.1 (PTLaunchPad, SampleScriptSteps): one PersistentStore parameter holding the
+    # literal key as <Name value>, the <instanceID> calculation, and EITHER a <value> calculation OR an
+    # empty <Delete/> marker. 2.3.0.0 keeps its name-only entry; this shape is registered here only.
+    name: "Configure Persistent Data"
+    template: "Configure Persistent Data [ Name: {name} ; Instance ID: {instance} ; {action} ]"
+    params:
+      name:
+        xpath: "./ParameterValues/Parameter[@type='PersistentStore']/Name"
+        attr: "value"
+      instance:
+        xpath: "./ParameterValues/Parameter[@type='PersistentStore']/instanceID/Calculation/Calculation/Text"
+      action:
+        alts:
+          - xpath: "./ParameterValues/Parameter[@type='PersistentStore']/value/Calculation/Calculation/Text"
+            prefix: "Value: "
+          - xpath: "./ParameterValues/Parameter[@type='PersistentStore']/Delete"
+            present: "Delete"
+  249:
+    name: "Replace Field Contents by Name"
+    template: "Replace Field Contents by Name [ With dialog: {dialog} ; Field name: {target} ; {mode} ; Skip auto-enter options: {skip} ]"
+    params:
+      dialog:
+        xpath: "./ParameterValues/Parameter[@type='Boolean']/Boolean[@type='With dialog']"
+        attr: "value"
+        display:
+          "True": "On"
+          "False": "Off"
+      target:
+        xpath: "./ParameterValues/Parameter[@type='Calculation']/Calculation/Calculation/Text"
+      mode:
+        xpath: "./ParameterValues/Parameter[@type='replace']/List"
+        attr: "name"
+      skip:
+        xpath: "./ParameterValues/Parameter[@type='replace']/List/Boolean[@type='Skip auto-enter options']"
+        attr: "value"
+        display:
+          "True": "On"
+          "False": "Off"
+  250:
+    name: "Set Variable by Name"
+    template: "Set Variable by Name [ Name: {name} ; Value: {value} ; Repetition: {repetition} ]"
+    params:
+      name:
+        xpath: "./ParameterValues/Parameter[@type='Variable']/Name/Calculation/Calculation/Text"
+      value:
+        xpath: "./ParameterValues/Parameter[@type='Variable']/value/Calculation/Calculation/Text"
+      repetition:
+        xpath: "./ParameterValues/Parameter[@type='Variable']/repetition/Calculation/Calculation/Text"

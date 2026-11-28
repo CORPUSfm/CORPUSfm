@@ -42,12 +42,16 @@ def build_record(artifact, *, timestamp: str, label: str = "", origin: str = "Im
 
     gap_issues, gap_unmapped = 0, []
     analyzer_failed: list = []
+    schema_compatibility: dict = {}
+    projection_limits: list = []
     if profile is not None:
         # packet 1121 — the persisted badge counts schema gaps PLUS incoming-clip gaps (clip_gaps), so an
         # enum-/element-only clip gets the same warning badge as a schema gap without a blob reload at list time.
         g = profile.actionable_gaps()
         gap_issues, gap_unmapped = profile.gap_badge_count(), g["sections"]
         analyzer_failed = list(getattr(profile, "analyzer_failed", []) or [])
+        schema_compatibility = dict(getattr(profile, "schema_compatibility", None) or {})
+        projection_limits = list(getattr(profile, "projection_limits", None) or [])
 
     has_name_map = False
     addon_version = addon_locale = ""
@@ -88,6 +92,11 @@ def build_record(artifact, *, timestamp: str, label: str = "", origin: str = "Im
         "corpusfm_build": getattr(provenance, "corpusfm_build", "") or "",
         "catalog_version": getattr(provenance, "catalog_version", "") or "",
         "analyzer_failed": analyzer_failed,
+        # Packet 1476 — a schema newer than the validated ceiling is read with a notice, and surfaces
+        # kept only in XML are named. Both ride the record so the Health tab never reads "Clean" for
+        # a not-fully-validated file without downloading the blob. JOR-only, no slot.
+        "schema_compatibility": schema_compatibility,
+        "projection_limits": projection_limits,
         "addon_version": addon_version,
         "addon_locale": addon_locale,
         "has_name_map": has_name_map,
@@ -151,6 +160,8 @@ def meta_from_jor(jor: dict, uuid: str = "") -> ArtifactMeta:
         summarizable_count=int(jor.get("summarizable_count", 0) or 0),
         root_uuid=jor.get("RootUUID", ""),
         analyzer_failed=list(jor.get("analyzer_failed", []) or []),
+        schema_compatibility=dict(jor.get("schema_compatibility") or {}),
+        projection_limits=list(jor.get("projection_limits") or []),
         # packet 1121 — surface the acceptance OBSERVATION state + batch id as cheap scalars derived from the
         # additive AcceptanceCase JOR record, so the card/facets project them without a blob reload.
         acceptance_state=(jor.get("AcceptanceCase") or {}).get("acceptance_state", "") or "",

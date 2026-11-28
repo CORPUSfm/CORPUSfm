@@ -82,6 +82,9 @@ FORBIDDEN_RELEASE_TOKENS = ("git tag", "gh release", "git push")
 # Secrets are read from these env vars only — never argv (which `ps`/shell history would leak).
 ENV_FM_ADMIN_PASS = "CFM_GATE_FM_ADMIN_PASS"
 ENV_CFM_ADMIN_PASS = "CFM_GATE_CFM_ADMIN_PASS"
+# Optional and SEPARATE from both product credentials: the Linux box account's own sudo password,
+# needed only where that box's sudo policy requires one. It is delivered on stdin, never argv.
+ENV_LINUX_SUDO_PASS = "CFM_GATE_LINUX_SUDO_PASS"
 
 
 # ── secret-safe command execution ─────────────────────────────────────────────────
@@ -213,6 +216,7 @@ def main() -> int:
         return 2
     fm_pw = os.environ.get(ENV_FM_ADMIN_PASS, "")
     cfm_pw = os.environ.get(ENV_CFM_ADMIN_PASS, "")
+    sudo_pw = os.environ.get(ENV_LINUX_SUDO_PASS, "")
     if not fm_pw or not cfm_pw:
         print(f"REFUSED: set {ENV_FM_ADMIN_PASS} and {ENV_CFM_ADMIN_PASS} in the environment "
               "(never on argv). No box was touched.", file=sys.stderr)
@@ -233,15 +237,15 @@ def main() -> int:
         if rc != 0:
             print("REFUSED: the exact candidate package could not be built. No box was touched.",
                   file=sys.stderr)
-            print(Secrets([fm_pw, cfm_pw]).redact(output), file=sys.stderr)
+            print(Secrets([fm_pw, cfm_pw, sudo_pw]).redact(output), file=sys.stderr)
             return 2
 
     live = _live_module()
     return live.run_live_gate(
         root=ROOT, version=version, expected_commit=app_commit, release_dir=release_dir,
         linux_host=args.linux_host, windows_host=args.windows_host,
-        report=ROOT / args.report, secrets=Secrets([fm_pw, cfm_pw]),
-        fm_pw=fm_pw, cfm_pw=cfm_pw,
+        report=ROOT / args.report, secrets=Secrets([fm_pw, cfm_pw, sudo_pw]),
+        fm_pw=fm_pw, cfm_pw=cfm_pw, linux_sudo_pw=sudo_pw,
         sections=REPORT_SECTIONS, pat_checks=PUBLIC_SOURCE_CHECKS, health_checks=HEALTH_CHECKS,
         cleanliness_checks=CLEANLINESS_CHECKS,
     )

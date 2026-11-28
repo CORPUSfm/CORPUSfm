@@ -184,11 +184,39 @@
       btn.className = 'cfm-note-x';
       btn.setAttribute('aria-label', 'Dismiss notification');
       btn.textContent = '×';
-      btn.addEventListener('click', function () { _noteDismiss(key); });
+      btn.addEventListener('click', function () {
+        var cb = _notes[key] && _notes[key].onDismiss;
+        _noteDismiss(key);
+        if (cb) cb();
+      });
       el.appendChild(textEl);
+      var act = document.createElement('button');
+      act.type = 'button';
+      act.className = 'cfm-btn cfm-btn--sm cfm-btn--primary cfm-note-action';
+      act.hidden = true;
+      el.appendChild(act);
       el.appendChild(btn);
       _noteStack().appendChild(el);
-      n = _notes[key] = { el: el, textEl: textEl, timer: null };
+      n = _notes[key] = { el: el, textEl: textEl, actEl: act, timer: null };
+    }
+    // Optional explicit action ({label, onClick}) and a callback for the user's own dismissal (×) —
+    // not for programmatic dismissal. Text only; the action is hidden when absent.
+    n.onDismiss = opts.onDismiss || null;
+    var a = n.actEl;
+    if (a) {
+      a.hidden = !opts.action;
+      a.disabled = false;
+      a.onclick = null;
+      if (opts.action) {
+        a.textContent = String(opts.action.label || '');
+        // Busy at once (no double submit); re-enabled when the action settles — success or failure.
+        a.onclick = function () {
+          if (a.disabled) return;
+          a.disabled = true;
+          var done = function () { a.disabled = false; };
+          try { Promise.resolve(opts.action.onClick(a)).then(done, done); } catch (e) { done(); }
+        };
+      }
     }
     textEl.textContent = (msg == null ? '' : String(msg));   // SAFE — text, never HTML
     if (life > 0) n.timer = setTimeout(function () { _noteDismiss(key); }, life);

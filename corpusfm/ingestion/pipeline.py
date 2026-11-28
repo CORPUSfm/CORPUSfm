@@ -36,6 +36,7 @@ from corpusfm.artifact import (
     make_item_id,
 )
 from corpusfm.core.occurrence_titles import occurrence_titles
+from corpusfm.core.rendering.catalog import CatalogScope
 from corpusfm.core.identity import (field_context_index,
     ID_KIND, UUID_KIND, CatalogIdentity, build_indexes, identity_key, owner_identity,
     owner_identity_from_xml, reference_identity,
@@ -74,6 +75,7 @@ class PipelineState:
 
     items: dict = field(default_factory=dict)          # {item_id: ArtifactItem}
     xref_records: list = field(default_factory=list)   # [XRefRecord]
+    catalogs: CatalogScope = field(default_factory=CatalogScope)  # one ingest call's lifetime
 
 
 # ---------------------------------------------------------------------------
@@ -261,14 +263,15 @@ def _compute_folder_paths(xml_section: dict) -> dict:
 
 
 def _render_steps_body(step_xml: str, schema_version: str, _errors: list | None = None,
-                       _label: str = "") -> str:
+                       _label: str = "", _catalogs=None) -> str:
     """Return plain-text step body for a script. Empty string on any error."""
     if not step_xml:
         return ""
     try:
         from corpusfm.core.rendering.step_renderer import render_script
         from corpusfm.core.rendering.catalog import load_catalog
-        catalog, _ = load_catalog(schema_version)
+        catalog, _ = (_catalogs.load(schema_version) if _catalogs is not None
+                      else load_catalog(schema_version))
         elem = ET.fromstring(step_xml)
         rendered = render_script(elem, catalog, show_hidden=False)
         return "\n".join(
@@ -301,7 +304,8 @@ def _render_item_text(section_key: str, name: str, xml_str: str,
 def assemble_rendered_text(section_key: str, name: str, primary_xml: str, *,
                            rk: dict | None = None, steps_xml: str = "",
                            is_addon: bool = False, name_map: dict | None = None,
-                           schema_version: str = "", _errors: list | None = None) -> str:
+                           schema_version: str = "", _errors: list | None = None,
+                           _catalogs=None) -> str:
     """Produce an item's rendered_text from its primary XML + render inputs.
 
     THE single render-assembly path — called by both ingest (inputs from ParseResult) and
@@ -312,9 +316,12 @@ def assemble_rendered_text(section_key: str, name: str, primary_xml: str, *,
     # formula's UUIDs resolve BEFORE it is split into indented lines — a multi-line
     # resolved value then inherits the formula's indent instead of going flush-left.
     rk2 = {**(rk or {}), "name_map": name_map} if (is_addon and name_map) else (rk or {})
+    if section_key == "LayoutCatalog" and schema_version:
+        rk2 = {**rk2, "schema_version": schema_version}
     rendered = _render_item_text(section_key, name, primary_xml, _errors=_errors, **rk2)
     if steps_xml:
-        step_body = _render_steps_body(steps_xml, schema_version, _errors=_errors, _label=name)
+        step_body = _render_steps_body(steps_xml, schema_version, _errors=_errors, _label=name,
+                                       _catalogs=_catalogs)
         if step_body:
             rendered = f"{rendered}\n--- Steps ---\n{step_body}"
     if is_addon and name_map and rendered:
@@ -616,7 +623,7 @@ def _stage_assemble_items(state: PipelineState) -> None:
             rendered = assemble_rendered_text(
                 section_key, name, xml_str, rk=rk, steps_xml=steps_xml,
                 is_addon=result.is_addon, name_map=name_map, schema_version=schema_ver,
-                _errors=state.render_errors)
+                _errors=state.render_errors, _catalogs=state.catalogs)
 
             # Dead-end flag — folders are always False; real items use is_dead_end()
             # which covers Scripts, CFs, Value Lists, Fields, and Layouts (Phase 3+).
@@ -650,6 +657,19 @@ def _stage_assemble_items(state: PipelineState) -> None:
         item = items.get(item_id)
         if item is not None:
             item.name, item.xml_key = name, xml_key
+
+    # File Settings (packet 1478): one item per file-level setting tag, every same-tag fragment kept.
+    from corpusfm.core import file_settings as _fs
+    for tag, frags in _fs.grouped(getattr(result, "file_settings", None) or []).items():
+        fs_text = _fs.render_text(tag, [f.xml for f in frags], [f.origin for f in frags])
+        if result.is_addon and name_map:
+            fs_text = _apply_name_map(fs_text, name_map)
+        fs_id = _fs.item_id(tag)
+        items[fs_id] = ArtifactItem(
+            item_id=fs_id, section=_fs.SECTION, name=tag, xml_key=tag, fm_uuid="",
+            attributes=_elem_attrs(frags[0].xml),
+            xml_sources=[XmlSource(catalog=f.origin, xml=f.xml) for f in frags],
+            rendered_text=fs_text, summary=None, is_folder=False, folder_path=[], dead_end=False)
 
     state.items = items
 
@@ -1272,46 +1292,30 @@ def _stage_assemble_items(state: PipelineState) -> None:
     _emit_entry_edges("LayoutCatalog", "LayoutScript", _layout_script_refs)
     _emit_entry_edges("CustomMenuCatalog", "MenuScript", _menu_script_refs)
 
-    # File-level entry points: startup/shutdown/window ScriptTriggers live in the
-    # file's Metadata block (not in any catalog), so the catalog scan misses them.
-    # "What runs when the file opens" is a first-class workflow — stream the raw XML
-    # and capture file/window-scoped ScriptTriggers that are NOT inside a Layout.
-    _FILE_TRIGGER_ACTIONS = {"OnFirstWindowOpen", "OnLastWindowClose",
-                             "OnWindowOpen", "OnWindowClose"}
-    # Big repeating subtrees cleared on their 'end' to bound memory (ScriptReference
-    # attrs survive — they're only cleared with their processed ScriptTrigger parent).
-    _CLEARABLE = {"Layout", "Script", "BaseTable", "Theme", "CustomFunction",
-                  "ValueList", "Relationship", "TableOccurrence", "CustomMenu"}
-    try:
-        import io as _io
-        layout_depth = 0
-        file_seen: set = set()
-        for ev, el in _ET.iterparse(_io.BytesIO(state.xml_bytes), events=("start", "end")):
-            if ev == "start":
-                if el.tag == "Layout":
-                    layout_depth += 1
-                continue
-            if el.tag == "Layout":
-                layout_depth -= 1
-                el.clear()
-            elif el.tag == "ScriptTrigger" and layout_depth == 0:
-                action = el.get("action", "")
-                if action in _FILE_TRIGGER_ACTIONS:
-                    sr = el.find(".//ScriptReference")
-                    sname = sr.get("name", "") if sr is not None else ""
-                    to_id = _item_for_reference("ScriptCatalog", sr)
-                    if to_id and (to_id, action) not in file_seen:
-                        file_seen.add((to_id, action))
-                        records.append(XRefRecord(
-                            from_id="", from_name=result.label or "File",
-                            to=to_id, to_name=_resolved_name(sname),
-                            type="FileScript", via=action,
-                        ))
-                el.clear()
-            elif el.tag in _CLEARABLE:
-                el.clear()
-    except Exception:
-        pass
+    # File-level entry points: the startup/shutdown/window ScriptTriggers in the file's Metadata
+    # block. Read from the parser's File Settings capture — the SAME capture dead-end analysis
+    # reads (packet 1478), resolved by UUID else id, every trigger action FileMaker exports.
+    from corpusfm.core.file_settings import file_triggers as _file_triggers, item_id as _fs_item_id
+    # The edge starts at the File Settings "ScriptTriggers" item, so the trigger is navigable both ways.
+    _fs_triggers_id = _fs_item_id("ScriptTriggers")
+    _fs_triggers_id = _fs_triggers_id if _fs_triggers_id in items else ""
+    file_seen: set = set()
+    for trig in _file_triggers(getattr(result, "file_settings", None) or []):
+        sr = trig.script_ref
+        if sr is None:
+            continue
+        to_id = _item_for_reference("ScriptCatalog", sr)
+        if not to_id:
+            _note_unresolved("ScriptCatalog", sr)
+            continue
+        if (to_id, trig.action) in file_seen:
+            continue
+        file_seen.add((to_id, trig.action))
+        records.append(XRefRecord(
+            from_id=_fs_triggers_id, from_name=result.label or "File",
+            to=to_id, to_name=_resolved_name(sr.get("name", "")),
+            type="FileScript", via=trig.action,
+        ))
 
     # ── Security graph (rung-2): privilege set → the objects it can reach ──────
     # A privset's <access> lists per-object access. Layout/Script/ValueList carry an
@@ -1508,6 +1512,29 @@ def _stage_assemble_items(state: PipelineState) -> None:
             continue
         _emit_layout_edge(from_id, src_key, to_id, to_name, "LayoutNavigateTO", step_name)
 
+    # Asset Catalog (packet 1478): every LibraryReference a layout object carries, one edge per
+    # SITE (via = the owning object), onto the asset's EXISTING item id. Resolution is by the
+    # asset id; the key is only checked. A missing, ambiguous or key-mismatched reference gets no
+    # edge and one diagnostic per distinct reference.
+    from corpusfm.core import assets as _assets
+    _asset_index = _assets.AssetIndex.from_artifact_items(items)
+    _asset_names = {iid: _assets.asset_metadata(it.xml_sources[0].xml).label
+                    for iid, it in items.items()
+                    if it.section == _assets.SECTION and it.xml_sources}
+    for iid, it in items.items():
+        if it.section != "LayoutCatalog" or it.is_folder or not it.xml_sources:
+            continue
+        for site in _assets.layout_asset_sites(it.xml_sources[0].xml):
+            res = _asset_index.resolve(site.ref_id, site.ref_key)
+            if res.status != _assets.RESOLVED:
+                _nav_note(f"{_assets.SECTION}/id:{site.ref_id or '(none)'} key:{site.ref_key or '(none)'}"
+                          f" ({res.status}: {res.reason})")
+                continue
+            records.append(XRefRecord(
+                from_id=iid, from_name=it.name, to=res.item_id,
+                to_name=_asset_names.get(res.item_id, res.item_id),
+                type=_assets.EDGE_TYPE, via=site.site))
+
     state.xref_records = records
 
 
@@ -1546,12 +1573,25 @@ def _stage_build_artifact(state: PipelineState) -> Artifact:
     # rendering. Never fatal to ingestion.
     try:
         from corpusfm.core.render_diagnostics import scan as _scan_render
-        _rd = _scan_render(state.items.values(), result.is_addon, result.schema_version or "")
+        _rd = _scan_render(state.items.values(), result.is_addon, result.schema_version or "",
+                           _catalogs=state.catalogs)
     except Exception as exc:
         logger.debug("render diagnostics scan failed: %s", exc)
         _rd = {"unresolved_in_render": [], "empty_renders": []}
     if state.render_errors:
         logger.warning("render errors in '%s': %d", state.label, len(state.render_errors))
+
+    compatibility = dict(getattr(result, "schema_compatibility", None) or {})
+    if compatibility:
+        logger.warning("schema compatibility notice for '%s': %s", state.label,
+                       compatibility.get("notice", ""))
+    try:
+        from corpusfm.core.render_diagnostics import projection_limits as _projection_limits
+        _limits = _projection_limits(result)
+    except Exception as exc:
+        logger.warning("projection-limit scan failed for '%s': %s", state.label, exc)
+        state.analyzer_failed.append("projection_limits")   # packet 072-D: crashed ≠ none
+        _limits = []
 
     profile = CompletenessProfile(
         sections_present=sections,
@@ -1566,6 +1606,8 @@ def _stage_build_artifact(state: PipelineState) -> Artifact:
         empty_renders=_rd["empty_renders"],
         render_errors=list(dict.fromkeys(state.render_errors)),
         analyzer_failed=list(dict.fromkeys(state.analyzer_failed)),
+        schema_compatibility=compatibility,
+        projection_limits=_limits,
     )
 
     metadata = result.metadata or {}

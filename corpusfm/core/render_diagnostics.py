@@ -65,7 +65,7 @@ def _step_has_real_content(step: ET.Element) -> bool:
     return False
 
 
-def scan_empty_renders(items, schema_version: str) -> list:
+def scan_empty_renders(items, schema_version: str, *, _catalogs=None) -> list:
     """Script steps that HAVE parameter content in the XML but rendered all-empty.
 
     The signal a renderer xpath missed a target — e.g. a 'Go to Layout' specified
@@ -76,7 +76,8 @@ def scan_empty_renders(items, schema_version: str) -> list:
     from corpusfm.core.rendering.catalog import load_catalog
     from corpusfm.core.rendering.step_renderer import _extract_params
     try:
-        catalog, _ = load_catalog(schema_version)
+        catalog, _ = (_catalogs.load(schema_version) if _catalogs is not None
+                      else load_catalog(schema_version))
     except Exception:
         return []
     out: list = []
@@ -106,7 +107,49 @@ def scan_empty_renders(items, schema_version: str) -> list:
     return _cap(out)
 
 
-def scan(items, is_addon: bool, schema_version: str) -> dict:
+#: A <Chart> that has child content. FileMaker up to 26.0.x exports every chart as an empty
+#: `<Chart />`; 26.1.1 exports the full configuration (packet 1476).
+_CONFIGURED_CHART_RE = _re.compile(r"<Chart\b[^>]*(?<!/)>\s*<(?!/Chart\b)")
+_TABLE_VIEW_RE = _re.compile(r"<TableView\b")
+_TYPED_TABLE_VIEW_COLUMN_RE = _re.compile(r"<TableViewLayoutObject\b[^>]*\btype=\"")
+
+
+def projection_limits(result) -> list:
+    """Source surfaces CORPUSfm keeps but does not project into rendered text, search or Diff.
+
+    A capability statement, not a gap: each entry names a surface that is present in THIS file and
+    where it still lives. Mapping a surface removes its entry (packet 1476 — partial understanding
+    is a bounded, visible limit, never a schema-wide rejection and never a silent omission)."""
+    layouts = (getattr(result, "section_xml", None) or {}).get("LayoutCatalog", {}) or {}
+    charts = chart_layouts = table_view_layouts = typed_layouts = 0
+    for xml in layouts.values():
+        if not xml:
+            continue
+        n = len(_CONFIGURED_CHART_RE.findall(xml))
+        if n:
+            charts += n
+            chart_layouts += 1
+        if _TABLE_VIEW_RE.search(xml):
+            table_view_layouts += 1
+            if _TYPED_TABLE_VIEW_COLUMN_RE.search(xml):
+                typed_layouts += 1
+    out: list = []
+    if charts:
+        out.append(
+            f"Chart settings: {charts} configured chart(s) on {chart_layouts} layout(s). Chart "
+            f"calculations are rendered; chart type, formats, scales, legends and styles are in "
+            f"the layout XML only.")
+    if table_view_layouts:
+        typed = (f"; {typed_layouts} declare column control styles, recorded on each column"
+                 if typed_layouts else "")
+        out.append(
+            f"Table-view settings: {table_view_layouts} layout(s) carry table-view state{typed}. "
+            f"Columns are listed as TableViewField objects; column display settings, grid, sort, "
+            f"parts and row height are in the layout XML only.")
+    return out
+
+
+def scan(items, is_addon: bool, schema_version: str, *, _catalogs=None) -> dict:
     """Deterministic render diagnostics computed from the artifact's own data.
 
     Returns {"unresolved_in_render": [...], "empty_renders": [...]}. Render ERRORS
@@ -116,5 +159,5 @@ def scan(items, is_addon: bool, schema_version: str) -> dict:
     items = list(items)
     return {
         "unresolved_in_render": scan_unresolved_in_render(items, is_addon),
-        "empty_renders": scan_empty_renders(items, schema_version),
+        "empty_renders": scan_empty_renders(items, schema_version, _catalogs=_catalogs),
     }

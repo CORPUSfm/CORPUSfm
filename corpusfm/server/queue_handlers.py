@@ -98,6 +98,30 @@ def _in_flight(repo, step_type: str, uuid: str) -> bool:
     return False
 
 
+def _enrichment_pending(repo, step_type: str, uuid: str) -> bool:
+    """Equivalent non-failed work already exists for this target: a record on ``step_type`` now, or one
+    still planning it after its cursor (a re-ingest's or an import's later stages). Only ordinary raw
+    work counts — a summary-layer index or a de-index (``Payload.op``) does not refresh the raw layer —
+    and a parked failure never blocks an explicit retry. Reads the target's whole live set, not a
+    capped listing."""
+    for r in repo.live_for_target(uuid):
+        if Q.is_failed(r.jor):
+            continue
+        steps = r.jor.get("Steps") or []
+        cursor = r.jor.get("Type", "")
+        if cursor == step_type:
+            if not (r.jor.get("Payload") or {}).get("op"):
+                return True
+        elif cursor in steps and step_type in steps[steps.index(cursor) + 1:]:
+            return True
+    return False
+
+
+# One web process owns the queue workers, API and MCP (deployment invariant 3), so this lock is what
+# makes the enrichment dedup check-then-create atomic there. It does not serialize another process.
+_enrichment_enqueue_lock = threading.Lock()
+
+
 def enqueue_enrichment_steps(backend, uuid: str, steps, *, owner: str = "") -> str:
     """Enqueue ONE enrichment record ``[summarize?, index?]`` for an existing artifact (target =
     ``UUIDStorage``). Deduped on the entry step; returns the record UUID, or ``""`` if deduped/empty.
@@ -106,9 +130,10 @@ def enqueue_enrichment_steps(backend, uuid: str, steps, *, owner: str = "") -> s
     if not steps:
         return ""
     repo = _repo(backend)
-    if _in_flight(repo, steps[0], uuid):
-        return ""
-    qid = repo.enqueue(steps, owner=owner or "", uuid_storage=uuid)
+    with _enrichment_enqueue_lock:
+        if _enrichment_pending(repo, steps[0], uuid):
+            return ""
+        qid = repo.enqueue(steps, owner=owner or "", uuid_storage=uuid)
     W.poke(steps[0])
     return qid
 
@@ -665,7 +690,27 @@ def ingest_handler(repo, row) -> W.StepResult:
         return W.fail(outcome.error or "Import failed.")
     _demote_prior_latest(backend, row, getattr(outcome, "uuid", "") or "")
     _apply_run_side_effects(backend, row, outcome)
+    _continue_work(backend, row)
     return W.ok()
+
+
+def _continue_work(backend, row) -> None:
+    """A Job run's artifact and run result are now durable: continue any Work check-in waiting on this
+    exact run (packet 1471), without waiting for optional enrichment or a connected page/agent. The
+    comparison itself runs in the generation pool. Never fails the step."""
+    if not is_job_run(row):
+        return
+    run_id = (row.jor.get("Payload", {}) or {}).get("run_id") or ""
+    # Off the step's thread: continuation may wait on a checkout's lock (e.g. a deletion in
+    # progress), and the ingest step must neither wait for it nor fail because of it. A thread that
+    # never runs is covered by the startup/recovery reconciliation.
+    try:
+        import threading
+        from corpusfm.server.work.continuation import on_run_landed
+        threading.Thread(target=on_run_landed, args=(backend, run_id), name="cfm-work-continue",
+                         daemon=True).start()
+    except Exception:
+        log.warning("ingest: Work continuation after run %s could not start", run_id, exc_info=True)
 
 
 def _apply_run_side_effects(backend, row, outcome) -> None:
@@ -929,10 +974,12 @@ def index_handler(repo, row) -> W.StepResult:
         uuid = row.jor.get("UUIDStorage", "")
         if not uuid:
             return W.fail("index target missing (no UUIDStorage).")
-        # Record whether the cancel actually STOPPED the indexer at a batch boundary — not merely
-        # whether a cancel was requested. A cancel that arrives after the final batch never fires this
-        # callback again, so a COMPLETE index is kept instead of being discarded (packet 1000 re-sweep:
-        # the old post-hoc `cancel_requested()` check de-indexed a just-finished valid index in that race).
+        # Record whether the cancel actually STOPPED the indexer — not merely whether a cancel was
+        # requested. The indexer polls before each batch and once more after the final provider response,
+        # before its commit (packet 1478), so a cancel during the last request publishes nothing. One that
+        # arrives while the short commit runs never fires this callback again, so the COMPLETE index is
+        # kept instead of being discarded (packet 1000 re-sweep: the old post-hoc `cancel_requested()`
+        # check de-indexed a just-finished valid index in that race).
         stopped_early = {"v": False}
         def _should_cancel() -> bool:
             if W.cancel_requested():
@@ -942,13 +989,11 @@ def index_handler(repo, row) -> W.StepResult:
         enrichment.index_one(be, uuid, on_progress=lambda: W.note_progress(),
                              should_cancel=_should_cancel)
         if stopped_early["v"]:
-            # Reached ONLY when the poll fired at a batch boundary — the indexer genuinely stopped mid-run,
-            # so THIS artifact's raw index is PARTIAL. De-index just this artifact (by uuid — never the
-            # whole file / siblings) to keep its per-artifact `indexed` badge honest (its old complete
-            # slice was already dropped at reindex start — no good state to preserve). Park failed so it
-            # stays visible + Restartable. (A cancel that raced in after the final batch does NOT reach
-            # here — the index completed and is kept.)
-            enrichment.deindex_artifact_one(uuid)
+            # Reached ONLY when the poll fired — the private build stopped before its native commit, so
+            # NOTHING was published (packet 1478): any previous slice is untouched and a first build stays
+            # owed. Nothing is deleted — de-indexing here would also drop its summaries and that intent.
+            # Park failed so it stays visible + Restartable. (A cancel that raced in during the commit
+            # itself does NOT reach here — the index committed and is kept.)
             return W.fail("Interrupted by user.")
     # No in-process badge-cache bust (packet 1415): the vector index publishes its membership
     # generation, which the next Artifacts request observes; a trailing bust here could discard a
@@ -967,17 +1012,28 @@ def reingest_handler(repo, row) -> W.StepResult:
     unknown at enqueue and confirmed absent now is not created.
     """
     from corpusfm.storage import get_backend
-    from corpusfm.storage.artifact_store import reingest_artifact
-    from corpusfm.app.app_config import load_app_config
-    from corpusfm.storage.queue_record import INDEX as _INDEX, SUMMARIZE as _SUMMARIZE
+    from corpusfm.server.ai.vector_index import source_lock
     be = get_backend()
     uuid = row.jor.get("UUIDStorage", "")
     if not uuid:
         return W.fail("re-ingest target missing (no UUIDStorage).")
+    # Packet 1478: the UUID's source lock spans the re-ingest AND the summary clear below, so a summary
+    # generated from the old content can neither persist after the swap nor land in the gap and be wiped.
+    # It is a per-UUID lock, never the global index gate; no provider call runs under it.
+    with source_lock(uuid):
+        return _reingest_locked(repo, row, be, uuid)
+
+
+def _reingest_locked(repo, row, be, uuid: str) -> W.StepResult:
+    from corpusfm.storage.artifact_store import reingest_artifact
+    from corpusfm.app.app_config import load_app_config
+    from corpusfm.storage.queue_record import INDEX as _INDEX, SUMMARIZE as _SUMMARIZE
     p = dict(row.jor.get("Payload", {}) or {})
     if not p.get("reingest_committed"):
         cfg = load_app_config()
-        res = reingest_artifact(be, uuid, keep_source_xml=cfg.keep_source_xml)
+        # The index guard runs whatever the planned tail: no build may publish the replaced content.
+        res = reingest_artifact(be, uuid, keep_source_xml=cfg.keep_source_xml,
+                                source_guard=enrichment.source_guard)
         if not res.ok:
             return W.fail(res.error or "re-ingest failed.")     # summaries are only cleared after a success
         # Restart after a later failure here resumes past the re-ingest instead of repeating it.

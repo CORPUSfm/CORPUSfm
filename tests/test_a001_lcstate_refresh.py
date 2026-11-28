@@ -140,6 +140,8 @@ function Warn($m) { Write-Output ("WARN: " + $m) }
 function Cfm-Logline($m) { }
 function Test-CfmInstallationAuthority { return $true }
 function Initialize-PackagedRecoveryRuntime { }
+function Get-CfmLifecyclePython { return $script:Py }
+function Test-CfmInstalledLifecycleDependency($i) { return 'present' }
 function New-CfmProbeFile($text) {
   $f = Join-Path $env:STUBDIR ("probe-" + [guid]::NewGuid().ToString() + ".py")
   Set-Content -LiteralPath $f -Value $text -Encoding ascii

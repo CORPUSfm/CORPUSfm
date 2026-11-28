@@ -241,7 +241,7 @@ def _run_update_flow_locked() -> dict:
     actions = pending_actions(last_seen_build, current)
     # Packet 1467: an in-app update records its re-ingestion status before the restart that runs this.
     latest = state.get(_LATEST_TRANSITION) or {}
-    marked = bool(latest.get("required")) and last_seen_build < _state_build(latest, "incoming", 0) <= current
+    marked = _raises_notice(latest) and last_seen_build < _state_build(latest, "incoming", 0) <= current
     result = {"ok": True, "action": "update", "version": current,
               "prev_version": last_seen_build, "whats_new": actions["whats_new"],
               # Persisted on the newly published notice only. Older `last_notice.detail` objects omit
@@ -305,7 +305,7 @@ def current_notice() -> dict:
     latest = state.get(_LATEST_TRANSITION) or {}
     current = current_build()
     try:
-        by_update = bool(latest.get("required")) and int(latest.get("incoming", 0)) == current
+        by_update = _raises_notice(latest) and int(latest.get("incoming", 0)) == current
         by_notice = bool(notice and notice.get("text") and _recommended(notice))
         if not (by_update or by_notice):
             return {}
@@ -355,9 +355,22 @@ def recorded_prev_build(current: int | None) -> int | None:
     return None
 
 
+def _raises_notice(latest: dict) -> bool:
+    """Whether a recorded transition warns: it marked actionable artifacts, or it carried forward
+    actionable marks whose earlier warning nobody had acknowledged (1478)."""
+    return bool(latest.get("required") or latest.get("carried"))
+
+
 def record_reingest_transition(transition: str, *, incoming_build: int, required: bool,
-                               outstanding: int) -> None:
-    """Record one applied transition; the notice warns when it marked artifacts."""
+                               outstanding: int, failed: int = 0) -> None:
+    """Record one transition; the notice warns when it marked artifacts.
+
+    A non-declaring update keeps outstanding marks (1478). It re-raises the warning only when the
+    previous transition raised one that was never acknowledged — dismissal and the shared
+    successful-queue acknowledgement both set ``notice_dismissed_version`` — so a dismissed warning is
+    not re-shown merely because a later code-only update arrived. ``failed`` counts re-ingestable
+    artifacts whose mark could not be written: a declaring update stays ``required`` while any exist,
+    so a failed write is never recorded as "nothing required"."""
     from corpusfm.core.proc_lock import ProcessLock, ACQUIRED, HELD
 
     deadline = time.monotonic() + _OBSERVE_SECONDS
@@ -371,11 +384,21 @@ def record_reingest_transition(transition: str, *, incoming_build: int, required
         time.sleep(_OBSERVE_POLL_SECONDS)
     try:
         state = _load_state(strict=True)
+        carried = False
+        if not required and outstanding:
+            prev = state.get(_LATEST_TRANSITION)
+            prev = prev if isinstance(prev, dict) else {}
+            try:
+                acked = int(state.get("notice_dismissed_version", 0) or 0) >= int(prev.get("incoming", 0) or 0)
+            except (TypeError, ValueError):
+                acked = True
+            carried = _raises_notice(prev) and not acked
         applied = [t for t in (state.get(_APPLIED_TRANSITIONS) or []) if t != transition]
         state[_APPLIED_TRANSITIONS] = (applied + [transition])[-_APPLIED_KEEP:]
         state[_LATEST_TRANSITION] = {"transition": transition, "incoming": int(incoming_build),
-                                     "required": bool(required and outstanding),
-                                     "outstanding": int(outstanding)}
+                                     "required": bool(required and (outstanding or failed)),
+                                     "carried": carried, "outstanding": int(outstanding),
+                                     "failed": int(failed)}
         _save_state(state)
     finally:
         lock.release()

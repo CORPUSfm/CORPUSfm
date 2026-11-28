@@ -84,7 +84,7 @@ def test_install_opens_transcript_early():
 
 
 def test_install_routes_pip_through_cfm_run():
-    for label in ('Cfm-Run "pip upgrade"', 'Cfm-Run "pip install (locked)"',
+    for label in ('Cfm-Run "pip (exact)"', 'Cfm-Run "pip install (locked)"',
                   'Cfm-Run "pip install (unpinned)"', 'Cfm-Run "pip bootstrap"'):
         assert label in _PS1, f"{label} must run through Cfm-Run (transcript capture + concise console)"
 

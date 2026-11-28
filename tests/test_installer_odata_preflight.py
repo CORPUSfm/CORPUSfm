@@ -19,10 +19,11 @@ _PS = (pathlib.Path(__file__).resolve().parent.parent / "installer/windows/insta
 # ── Linux ───────────────────────────────────────────────────────────────────────
 
 def test_linux_odata_preflight_runs_in_detection_before_mutation():
+    web = _SH.index('Checking FileMaker Server HTTPS web front')   # packet 1468: probed first
     pre = _SH.index('Checking OData API (required for the FileMaker storage backend)')
     detection = _SH.index('cfm_section "Detection"')
     progress = _SH.index('cfm_section "Progress"')
-    assert detection < pre < progress, "OData preflight must sit in Detection, before Progress/mutation"
+    assert detection < web < pre < progress, "web-front + OData preflight must sit in Detection, before Progress/mutation"
 
 
 def test_linux_odata_accepts_200_or_401_else_dies():
@@ -75,14 +76,15 @@ def test_linux_old_late_hardfail_removed():
 # ── Windows ──────────────────────────────────────────────────────────────────────
 
 def test_windows_odata_preflight_runs_in_detection_before_mutation():
+    web = _PS.index("$webPre = Code 'https://localhost/'")   # packet 1468: probed first
     pre = _PS.index("OData API is required but not responding")
     detection = _PS.index('Section "Detection"')
     progress = _PS.index('Section "Progress"')
-    assert detection < pre < progress, "OData preflight must sit in Detection, before Progress/mutation"
+    assert detection < web < pre < progress, "web-front + OData preflight must sit in Detection, before Progress/mutation"
 
 
 def test_windows_odata_accepts_200_or_401_and_dies_with_guidance():
-    block = _PS[_PS.index("OData PREFLIGHT"): _PS.index("OData PREFLIGHT") + 1300]
+    block = _PS[_PS.index("$odataPre = Code"): _PS.index("$odataPre = Code") + 900]
     assert "$odataPre -eq 200 -or $odataPre -eq 401" in block
     assert "Admin Console" in block and "FileMaker OData API" in block
 

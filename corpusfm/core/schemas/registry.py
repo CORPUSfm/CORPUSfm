@@ -5,6 +5,7 @@ Public API:
     load_mapping_config(version_str)      -> (config_dict, warning_str | None)
     load_rendering_catalog(version_str)   -> (config_dict, warning_str | None)
     resolve_parser_config(xml_path)       -> (config_dict, version_str, warning_str | None)
+    resolved_schema_version(version_str)  -> the schema directory that version resolves to
 """
 
 from __future__ import annotations
@@ -156,6 +157,19 @@ def _load_schema_yaml(version: str, filename: str) -> tuple[dict, Optional[str]]
         f"Using oldest available schema v{oldest}. Results may be inaccurate."
     )
     return config, warning
+
+
+def resolved_schema_version(version: str, filename: str = "mappings.yaml") -> str:
+    """The schema directory `_load_schema_yaml` reads for `version`: exact, else nearest lower,
+    else the oldest. The compatibility notice (packet 1476) names the mapping actually used."""
+    available = _available_versions(filename)
+    if not available:
+        return ""
+    if version in available:
+        return version
+    target = _version_tuple(version)
+    candidates = [v for v in available if _version_tuple(v) <= target]
+    return candidates[-1] if candidates else available[0]
 
 
 def load_mapping_config(version: str) -> tuple[dict, Optional[str]]:

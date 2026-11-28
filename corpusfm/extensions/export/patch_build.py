@@ -155,6 +155,15 @@ def generate_patch(
 
     # Non-field sections
     for section, sr in cr.sections.items():
+        if section == "LibraryCatalog":
+            # Asset Catalog changes are id-addressed and no patch builder emits LibraryCatalog.
+            # Every one is reported, explicitly, rather than vanishing in a name lookup.
+            for action, names in (("Add", sr.added), ("Delete", sr.removed), ("Replace", sr.changed)):
+                for name in names:
+                    coverage.entries.append(PatchCoverageEntry(
+                        section=section, name=name, action=action, status="not_patchable",
+                        reason="Asset Catalog (embedded image) changes are not supported by patch generation"))
+            continue
         # Detect renames: same UUID across added/removed → ReplaceAction, not Delete+Add
         renames = _detect_renames(section, set(sr.added), set(sr.removed), items_a, items_b)
         renamed_old = set(renames.keys())

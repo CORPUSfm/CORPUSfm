@@ -1,7 +1,8 @@
 """Dead-end analysis — items with no inbound references.
 
 Dead-end definitions:
-  ScriptCatalog:           not called by any other script; not a layout trigger
+  ScriptCatalog:           not called by any other script; not a layout trigger;
+                           not a file-level (Metadata) script trigger
   CustomFunctionsCatalog:  name not found as a function call in any formula
   ValueListCatalog:        not referenced in any field validation binding
   FieldsForTables:         not referenced in scripts, CFs, field formulas,
@@ -40,7 +41,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from corpusfm.core.identity import ID_KIND, UUID_KIND, owner_identity_from_xml
+from corpusfm.core.identity import ID_KIND, UUID_KIND, owner_identity_from_xml, reference_identity
 from corpusfm.core.xref.graph import field_calc_locality
 from corpusfm.formula import analyze
 
@@ -191,14 +192,31 @@ def _dead_scripts(result: "ParseResult", xref: "XRefGraph") -> set[str]:
         set((getattr(xref, "script_called_by_ids", None) or {}).keys())
         | set((getattr(xref, "script_triggered_by_layout_ids", None) or {}).keys())
     )
-
+    # A file-level startup/shutdown/window trigger is a use (packet 1478): read from the same
+    # File Settings capture the FileScript edges come from, UUID else id — never the name.
+    # Resolved through the catalog index, exactly as the FileScript edge is (an id-only reference
+    # reaches a script that also carries a UUID).
     section = (result.section_xml or {}).get("ScriptCatalog", {})
+    from corpusfm.core.file_settings import file_triggers
+    from corpusfm.core.identity import CatalogIndex
+    triggered_keys: set = set()
+    index = None
+    for trig in file_triggers(getattr(result, "file_settings", None) or []):
+        ident = reference_identity("ScriptCatalog", trig.script_ref) if trig.script_ref is not None else None
+        if ident is None:
+            continue
+        index = index or CatalogIndex("ScriptCatalog", section)
+        res = index.resolve(ident)
+        if res.resolved:
+            triggered_keys.update(res.xml_keys)
 
     dead: set[str] = set()
     for xml_key, xml_str in section.items():
         if _folder_type(xml_str):
             continue
         if _display_name(xml_key).startswith(_ADDON_UUID_PREFIX):
+            continue
+        if xml_key in triggered_keys:
             continue
         if _is_unreferenced("ScriptCatalog", xml_str, referenced_uuids, referenced_ids):
             dead.add(xml_key)

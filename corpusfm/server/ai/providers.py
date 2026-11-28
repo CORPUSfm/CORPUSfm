@@ -19,6 +19,7 @@ supported (Anthropic native API) or prepended as a system-role message (OpenAI f
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import Protocol
 
@@ -52,19 +53,21 @@ class AIProvider(Protocol):
 class AnthropicProvider:
     """Anthropic native SDK provider.
 
-    API key from ANTHROPIC_API_KEY env var (already required by the anthropic package).
+    API key: the explicit one, else the ANTHROPIC_API_KEY env var.
     """
 
     def __init__(self, model: str = "", api_key: str = ""):
         self._model = model or _ANTHROPIC_DEFAULT_MODEL
-        self._api_key = api_key  # empty = SDK reads ANTHROPIC_API_KEY from env
+        self._api_key = api_key
 
     def generate(self, prompt: str, *, system: str = "", max_tokens: int = 256) -> str:
         import anthropic
-        kwargs = {}
-        if self._api_key:
-            kwargs["api_key"] = self._api_key
-        client = anthropic.Anthropic(**kwargs)
+        # Always pass the key explicitly: SDK 2.x, given no credential, also searches ANTHROPIC_AUTH_TOKEN,
+        # on-disk profiles and workload-identity variables — sources this server never configures.
+        api_key = self._api_key or os.environ.get("ANTHROPIC_API_KEY", "")
+        if not api_key:
+            raise RuntimeError("Anthropic selected but no API key is set.")
+        client = anthropic.Anthropic(api_key=api_key)
         create_kwargs: dict = {
             "model": self._model,
             "max_tokens": max_tokens,

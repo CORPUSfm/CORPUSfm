@@ -105,6 +105,7 @@ _HIGH_STAKES = {
     "FieldsForTables": (("Storage:", "Indexing:", "Repetitions:"), "storage"),
     "PrivilegeSetsCatalog": (("Records ", "Layouts ", "Value Lists", "Scripts ",
                               "Create=", "Edit=", "Delete=", "access to", "Custom"), "permission"),
+    "ScriptCatalog": (("Run with full access privileges:",), "permission"),
 }
 
 
@@ -181,7 +182,7 @@ def _addr(item) -> str:
     return item.item_id if item is not None else ""
 
 
-def _body_of(item) -> str:
+def _body_of(item, ctx=None) -> str:
     if item is None:
         return ""
     kind = item_kind(item)
@@ -191,7 +192,11 @@ def _body_of(item) -> str:
         return "(separator)"
     if item.is_folder:
         return "(folder)"
-    return item.rendered_text or ""
+    # Derived from the stored source on BOTH sides for the catalogs whose projection depends on the
+    # renderer (assets, scripts + their Options, menus, themes, File Settings) — an artifact ingested
+    # by an older renderer compares like a fresh one; only a source change shows (packet 1478).
+    from corpusfm.core.compare_body import compare_body
+    return compare_body(item, ctx)
 
 
 def _base_entry(e, item) -> dict:
@@ -202,6 +207,9 @@ def _base_entry(e, item) -> dict:
            "addr_a": _addr(e.a), "addr_b": _addr(e.b),
            "id_a": item_serial_id(e.a)[0] if e.a is not None else "",
            "id_b": item_serial_id(e.b)[0] if e.b is not None else ""}
+    if item.section == "LibraryCatalog" and item.xml_sources:
+        from corpusfm.core.assets import asset_metadata
+        out["name"] = asset_metadata(item.xml_sources[0].xml).label
     if item.section == "FieldsForTables":
         out["table"] = field_context(item)[0]
         out["name"] = field_context(item)[1] or out["name"]
@@ -210,12 +218,14 @@ def _base_entry(e, item) -> dict:
     return out
 
 
-def _paired_entry(e, mode: str) -> "dict | None":
+def _paired_entry(e, mode: str, ctx_a=None, ctx_b=None) -> "dict | None":
     """The changed-entry for a pair, or None when nothing differs (an unchanged pair is omitted)."""
     from corpusfm.core.comparator import ALIGN_ID
     ia, ib = e.a, e.b
     entry = _base_entry(e, ib)
-    name_differs = mode == ALIGN_ID and (ia.name or "") != (ib.name or "")
+    # An asset aligns by its id in every mode, and its key is in the compared body already.
+    name_differs = (mode == ALIGN_ID and ib.section != "LibraryCatalog"
+                    and (ia.name or "") != (ib.name or ""))
     if name_differs:
         entry["renamed"] = True
         na = _base_entry(e, ia)["name"]
@@ -225,7 +235,7 @@ def _paired_entry(e, mode: str) -> "dict | None":
             ta = _base_entry(e, ia).get("table", "")
             if ta != entry.get("table"):
                 entry["table_a"] = ta
-    ra, rb = _body_of(ia), _body_of(ib)
+    ra, rb = _body_of(ia, ctx_a), _body_of(ib, ctx_b)
     lines_a, lines_b = _text_lines(ra), _text_lines(rb)
     if ra != rb:
         entry["diff_lines"] = _step_diff_lines(lines_a, lines_b)
@@ -267,6 +277,14 @@ def _build_data_from_artifacts(inp: "ArtifactDiffInput", generated: "datetime | 
     art_b = inp.artifact_b
     mode = getattr(inp, "alignment", ALIGN_ID) or ALIGN_ID
     entries = align_artifacts(art_a, art_b, mode)
+    from corpusfm.core.compare_body import context_for
+    from corpusfm.core import file_settings as _fs
+    ctx_a, ctx_b = context_for(art_a), context_for(art_b)
+    # File Settings exist only from the render that captures them. When one side predates it, its
+    # settings are UNKNOWN, not absent: nothing is reported added/removed, and the section says why.
+    fs_note = _fs.coverage_note(art_a, art_b)
+    if fs_note:
+        entries = [e for e in entries if e.section != _fs.SECTION]
 
     ts_a = _fmt_ts(inp.meta_a.timestamp)
     ts_b = _fmt_ts(inp.meta_b.timestamp)
@@ -298,13 +316,13 @@ def _build_data_from_artifacts(inp: "ArtifactDiffInput", generated: "datetime | 
         for e in by_section[section_key]:
             if e.status == PAIRED:
                 n_paired += 1
-                entry = _paired_entry(e, mode)
+                entry = _paired_entry(e, mode, ctx_a, ctx_b)
                 if entry is not None:
                     _bucket(entry, "changed")
                     n_changed += 1
             elif e.status in (ONLY_A, ONLY_B):
                 entry = _base_entry(e, e.item)
-                entry["body"] = _body_of(e.item)
+                entry["body"] = _body_of(e.item, ctx_b if e.status == ONLY_B else ctx_a)
                 _bucket(entry, "added" if e.status == ONLY_B else "removed")
                 if e.status == ONLY_B:
                     n_added += 1
@@ -313,13 +331,18 @@ def _build_data_from_artifacts(inp: "ArtifactDiffInput", generated: "datetime | 
             else:
                 entry = _base_entry(e, e.item)
                 entry.update({"side": "A" if e.a is not None else "B", "reason": e.reason,
-                              "ambiguous": e.status == AMBIGUOUS, "body": _body_of(e.item)})
+                              "ambiguous": e.status == AMBIGUOUS,
+                              "body": _body_of(e.item, ctx_a if e.a is not None else ctx_b)})
                 sec_data["unaligned"].append(entry)
                 n_unaligned += 1
         if tables:
             sec_data["tables"] = [tables[k] for k in sorted(tables, key=str.lower)]
         if any(sec_data.get(k) for k in ("added", "removed", "changed", "unaligned", "tables")):
             sections.append(sec_data)
+
+    if fs_note:
+        sections.append({"key": _fs.SECTION, "label": _section_label(_fs.SECTION), "unaligned": [],
+                         "added": [], "removed": [], "changed": [], "coverage_note": fs_note})
 
     # Identity-paired whichever alignment is showing: a note has one stable identity in either mode.
     notes = compare_notes(art_a.graph_notes, art_b.graph_notes)
@@ -1036,12 +1059,10 @@ def _render_html(views: "dict[str, dict]", initial: str, filenames: "dict[str, s
 
 # ── Public API ─────────────────────────────────────────────────────────────────
 
-def generate_diff_html(inp: "ArtifactDiffInput", syntax_palettes: object = None) -> Path:
-    """Build a self-contained Diff HTML for two artifacts.
-
-    Accepts an ArtifactDiffInput (artifact-based).
-    Returns a Path to a file in a system temp directory.
-    """
+def prepare_diff(inp: "ArtifactDiffInput", generated: "datetime | None" = None) -> dict:
+    """The prepared comparison of one loaded A/B pair: every alignment view, built once (packet 1426),
+    plus the report filenames. Shared by the standalone Diff and by a recorded check-in Diff (packet
+    1423), so both carry exactly the same comparison. Either view failing fails the whole result."""
     from corpusfm.extensions.export.contracts import ArtifactDiffInput
 
     if not isinstance(inp, ArtifactDiffInput):
@@ -1051,19 +1072,35 @@ def generate_diff_html(inp: "ArtifactDiffInput", syntax_palettes: object = None)
     initial = inp.alignment
     if initial not in ALIGNMENTS:
         raise ValueError(f"unknown alignment {initial!r}")
-    # Both comparisons of the SAME loaded pair, built here and embedded (packet 1426): switching in
-    # the report shows the other prepared view. Either build failing fails the whole report, so a
-    # report never advertises a mode it does not carry.
-    generated = datetime.now(timezone.utc)
+    if generated is None:
+        generated = datetime.now(timezone.utc)
     views = {m: _build_data_from_artifacts(replace(inp, alignment=m), generated=generated)
              for m in ALIGNMENTS}
-
     fm_key = views[initial]["metadata"]["fm_key"]
     ts_a = inp.meta_a.timestamp
     ts_b = inp.meta_b.timestamp
     filenames = {m: f"{fm_key}_{ts_a}_vs_{ts_b}_by{m}_diff.html" for m in ALIGNMENTS}
-    out_name = filenames[initial]
-    html = _render_html(views, initial, filenames, syntax_palettes=syntax_palettes)
+    return {"initial": initial, "views": views, "filenames": filenames}
+
+
+def render_prepared_diff(prepared: dict, syntax_palettes: object = None) -> str:
+    """The self-contained Diff page for a prepared comparison."""
+    return _render_html(prepared["views"], prepared["initial"], prepared["filenames"],
+                        syntax_palettes=syntax_palettes)
+
+
+def generate_diff_html(inp: "ArtifactDiffInput", syntax_palettes: object = None) -> Path:
+    """Build a self-contained Diff HTML for two artifacts.
+
+    Accepts an ArtifactDiffInput (artifact-based).
+    Returns a Path to a file in a system temp directory.
+    """
+    # Both comparisons of the SAME loaded pair, built here and embedded (packet 1426): switching in
+    # the report shows the other prepared view. Either build failing fails the whole report, so a
+    # report never advertises a mode it does not carry.
+    prepared = prepare_diff(inp)
+    out_name = prepared["filenames"][prepared["initial"]]
+    html = render_prepared_diff(prepared, syntax_palettes=syntax_palettes)
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="corpusfm_diff_"))
     # Slugify the ON-DISK name only (packet 082): fm_key derives from the untrusted FM `File=`

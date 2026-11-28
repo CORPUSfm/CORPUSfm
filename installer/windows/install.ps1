@@ -342,34 +342,68 @@ $CfmProxyTypes = @('iis', 'claris-nginx')
 $PyDir    = Join-Path $InstallDir 'python'
 $Py       = Join-Path $PyDir 'python.exe'
 $script:RecoveryRuntimeKind = 'installed'
-$script:PythonRuntimeVersion = '3.13.16'
-$script:PythonRuntimeSha256 = '97dae5274cc54867065e8d5a3226e48c35017ed332a0fdb0e27d5b5821961297'
-$script:PythonRuntimeSize = 11439094
+# THE ONE LIFECYCLE INTERPRETER SELECTOR (1478). Every lifecycle invocation (CLI verbs, status, the
+# shipped-boundary probes, the framed child) asks this; direct runtime work (health, Ensure, source
+# binding, pip) targets the canonical $Py. While a dependency-broken installation is being continued
+# (`$script:CfmDependencyRecovery`), lifecycle stays on the verified package runtime even after
+# direct runtime work uses the installed $Py, until the installed graph is proven; otherwise it is
+# $script:Py, unchanged.
+$script:CfmDependencyRecovery = $false
+function Get-CfmLifecyclePython {
+  if ($script:CfmDependencyRecovery) {
+    if (-not $script:CfmRecoveryPy) { Die "The lifecycle recovery interpreter is not recorded; nothing further was changed." }
+    return $script:CfmRecoveryPy
+  }
+  return $script:Py
+}
+$script:PythonRuntimeVersion = '3.13.18'
+$script:PythonPbsTag = '20261110'
+$script:PythonRuntimeSha256 = '7e93813bd362c6413f30788b248590e2f169df2d17dcac81aafbcc7a6eeb542c'
+$script:PythonRuntimeSize = 48466149
 # EXECUTABLE-INPUT IDENTITY (packet 1406). One record per input the installer downloads and then
 # extracts or executes: exact URL, exact byte size and SHA-256. The stored SHA-256 is the trust
 # decision - never URL shape, an API digest, or a "latest" lookup. A bump changes URL, size and
 # digest TOGETHER, from an independent download, never from a live lookup (installer/SPEC.md).
-$script:PythonEmbedRecord = @{
-  File = ('python-' + $script:PythonRuntimeVersion + '-embed-amd64.zip')
-  Name = ('CPython ' + $script:PythonRuntimeVersion + ' embeddable (amd64)')
-  Url = ('https://www.python.org/ftp/python/' + $script:PythonRuntimeVersion + '/python-' +
-         $script:PythonRuntimeVersion + '-embed-amd64.zip')
+#
+# THE SAME CPython THE LINUX INSTALLER BUNDLES, FROM THE SAME PROVIDER (1478). python.org publishes no
+# embeddable ZIP for a security-only release (3.13.18 has none), so Windows takes the
+# python-build-standalone `install_only` build of the same version and release tag as install.sh:
+# a tar.gz whose single top directory is `python\`. It ships no `._pth`; Expand-PinnedPythonRuntime
+# writes one, so the interpreter stays isolated and bound to the deployed source.
+$script:PythonRuntimeRecord = @{
+  File = ('cpython-' + $script:PythonRuntimeVersion + '+' + $script:PythonPbsTag +
+          '-x86_64-pc-windows-msvc-install_only.tar.gz')
+  Name = ('CPython ' + $script:PythonRuntimeVersion + ' python-build-standalone ' + $script:PythonPbsTag +
+          ' install_only (x86_64-pc-windows-msvc)')
+  Url = ('https://github.com/astral-sh/python-build-standalone/releases/download/' + $script:PythonPbsTag +
+         '/cpython-' + $script:PythonRuntimeVersion + '+' + $script:PythonPbsTag +
+         '-x86_64-pc-windows-msvc-install_only.tar.gz')
   Size = $script:PythonRuntimeSize
   Sha256 = $script:PythonRuntimeSha256 }
+# The ONE extractor for that archive: the in-box Windows tar (bsdtar, Windows Server 2019 and later),
+# by absolute System32 path. Never a PATH lookup, and there is no fallback extractor.
+$script:TarExe = Join-Path ([Environment]::SystemDirectory) 'tar.exe'
 # ONE get-pip identity, used by the installed runtime AND the packaged recovery runtime. The URL is
-# a pypa/get-pip COMMIT, so the bytes cannot move under it (pip 26.2.1).
+# a pypa/get-pip COMMIT, so the bytes cannot move under it (pip 26.3).
 $script:GetPipRecord = @{
   File = 'get-pip.py'
-  Name = 'get-pip.py (pypa/get-pip af54dfe793b2, pip 26.2.1)'
-  Url = 'https://raw.githubusercontent.com/pypa/get-pip/af54dfe793b24685f8dc4ebba0630d9f2d77653c/public/get-pip.py'
-  Size = 2230488
-  Sha256 = 'fb24e693bab954209a063d90953621412ccad4a500905a726286e038f508ddf6' }
+  Name = 'get-pip.py (pypa/get-pip c7135ee10cd1, pip 26.3)'
+  Url = 'https://raw.githubusercontent.com/pypa/get-pip/c7135ee10cd1b1fcb8fbf63d5d0004885cba7aa4/public/get-pip.py'
+  Size = 2397294
+  Sha256 = '356e0d0de21cdc348c3394084d90939b85e4246c4d14c76aee6ca4f46646ea98' }
+# The EXACT maintained pip (1478). Every bootstrap route installs exactly this version: the staged
+# venv and the recovery venv (installed and packaged recovery runtime, via get-pip and the pip
+# step), and the Linux/Windows installers alike. It equals the pip
+# embedded in the Windows get-pip record and bundled by the pinned python-build-standalone release.
+$script:PipVersion = '26.3'
+$script:PipPin = 'pip==' + $script:PipVersion
 $script:MinGitRecord = @{
-  File = 'MinGit-2.56.0.2-64-bit.zip'
-  Name = 'MinGit 2.56.0.windows.2 (64-bit)'
-  Url = 'https://github.com/git-for-windows/git/releases/download/v2.56.0.windows.2/MinGit-2.56.0.2-64-bit.zip'
-  Size = 39806486
-  Sha256 = 'da35e72aa21c005a5a0d298cfbae110bc1609a815730ea0dde84b01a1b3cd3be' }
+  File = 'MinGit-2.56.1-64-bit.zip'
+  Name = 'MinGit 2.56.1.windows.1 (64-bit)'
+  Url = 'https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.1/MinGit-2.56.1-64-bit.zip'
+  Size = 39849768
+  Sha256 = '4a92850b6e917da4fd010669b614b55dccf5b0ec333a534cc4be4700dfefdafd'
+  Version = '2.56.1.windows.1' }
 $script:WinSwRecord = @{
   File = 'WinSW.NET461.exe'
   Name = 'WinSW v2.12.0 (NET461)'
@@ -387,6 +421,19 @@ $InputsDir = if ($RuntimeTemp) { Join-Path $RuntimeTemp 'verified-inputs' }
 # updater is rendered with this absolute path so the installation's own record says which binary
 # runs. install.sh's canonical unit carries no PATH either.
 $Git      = Join-Path $InstallDir 'git\cmd\git.exe'
+# The CORPUSfm-MANAGED MinGit and its replacement siblings (1478). Only these three directories are
+# ever classified, staged, set aside or restored; a user/system Git elsewhere is never consulted.
+$script:ManagedGit = $Git
+$GitHome     = Join-Path $InstallDir 'git'
+$GitStaged   = Join-Path $InstallDir 'git.staged'
+$GitPrevious = Join-Path $InstallDir 'git.previous'
+# A replacement interrupted between its two renames leaves `git.previous` and no `git`. The read-only
+# research phases then use that previous copy; nothing is moved until phase 10 (Install-MinGit),
+# which restores or replaces it after consent and resets $Git to the managed path.
+if (-not (Test-Path -LiteralPath $Git -PathType Leaf) -and
+    (Test-Path -LiteralPath (Join-Path $GitPrevious 'cmd\git.exe') -PathType Leaf)) {
+  $Git = Join-Path $GitPrevious 'cmd\git.exe'
+}
 $Src      = Join-Path $InstallDir 'src'
 $script:RecoverySource = $Src
 # A complete checkout may carry this installer at installer\windows\install.ps1. A flattened
@@ -689,6 +736,49 @@ function Get-VerifiedInput($Record, [string]$Directory) {
   return $dest
 }
 # <<< verified-input primitive
+# >>> managed MinGit (1478)
+# The version an installed git.exe reports, normalized ('2.56.1.windows.1'), or '' when it does not
+# run or reports something unparseable. Non-throwing: a broken managed copy is a state, not a crash.
+function Get-MinGitVersion([string]$Exe) {
+  if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { return '' }
+  $eapProbe = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = 'Continue'
+    $out = ("" + (& $Exe --version 2>$null)).Trim()
+    $code = $LASTEXITCODE
+  } catch { $out = ''; $code = 1 } finally { $ErrorActionPreference = $eapProbe }
+  # A copy that exits non-zero is broken even when its output looks like a version.
+  if ($code -ne 0) { return '' }
+  if ($out -match '^git version (\d+\.\d+\.\d+(?:\.windows\.\d+)?)$') { return $Matches[1] }
+  return ''
+}
+# -1 / 0 / 1. '2.56.1' (no Windows build) orders before '2.56.1.windows.1'.
+function Compare-MinGitVersion([string]$A, [string]$B) {
+  $va = [version](($A -replace '\.windows\.', '.') + $(if ($A -match '\.windows\.') { '' } else { '.0' }))
+  $vb = [version](($B -replace '\.windows\.', '.') + $(if ($B -match '\.windows\.') { '' } else { '.0' }))
+  return $va.CompareTo($vb)
+}
+# What phase 10 will do with the MANAGED copy: 'install' (absent), 'replace' (older than the verified
+# record, or a managed git.exe that does not report a version) or 'keep' (equal or NEWER - never a
+# downgrade). Read-only; the pre-stop staging step asks it too.
+function Get-ManagedMinGitState {
+  $exe = $script:ManagedGit
+  if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return @{ Action = 'install'; Version = '' } }
+  $v = Get-MinGitVersion $exe
+  if (-not $v) { return @{ Action = 'replace'; Version = '' } }
+  if ((Compare-MinGitVersion $v $script:MinGitRecord.Version) -lt 0) { return @{ Action = 'replace'; Version = $v } }
+  return @{ Action = 'keep'; Version = $v }
+}
+# Remove an installer-owned replacement sibling (git.staged / git.previous) and report whether it is
+# really gone. A sibling that survives must never be extracted over or renamed into (Windows would nest
+# the directory instead of renaming it), so callers refuse instead.
+function Clear-MinGitSibling([string]$Path) {
+  if (Test-Path -LiteralPath $Path) {
+    Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  return (-not (Test-Path -LiteralPath $Path))
+}
+# <<< managed MinGit
 # Runtime state: version, ssl and a working pip. Read-only, so the pre-stop staging step can ask it too.
 # A NON-THROWING predicate (packet 1407): a missing, partial or broken interpreter, ssl or pip reads as
 # unhealthy. Windows PowerShell 5.1 turns a native command's stderr into a terminating NativeCommandError
@@ -718,15 +808,130 @@ function Get-BundledPythonState {
   return $state
 }
 
+# >>> pinned runtime extraction (1478)
+# STAGE ONLY. Extracts the VERIFIED runtime archive (the path Get-VerifiedInput just returned) into
+# $StageDir with the in-box tar, proves the result, writes the interpreter's path policy, and returns
+# the staged `python` directory. It never touches a live runtime: the caller decides when to replace.
+#
+# EVERYTHING IS JUDGED BEFORE ANYTHING IS WRITTEN. Before the stage is cleared or tar writes a byte:
+#  - $StageDir must lie strictly below $TrustedRoot (the installer-chosen root: the install directory,
+#    or the package run's private temp), and neither it nor any directory between it and that root may
+#    be a reparse point (junction/symlink), so neither the clear nor the extract can be redirected.
+#    The root itself and its ancestors are the administrator's legitimate choice and are not judged;
+#  - every member NAME (`tar -tzf`) must sit under `python/`, with no absolute, drive, backslash, empty,
+#    `.` or `..` segment (tar also refuses `..`/absolute without -P, which is never passed);
+#  - every member TYPE must be a regular file. libarchive's `tar -tvzf` (the System32 tar is libarchive
+#    bsdtar) prints one line per member, in the same order, beginning with the strmode type character:
+#    `-` regular, `d` dir, `l` symlink (line ends `-> target`), `h` hardlink (ends `link to target`),
+#    `p`/`c`/`b`/`s` special. Only an anchored check is made - the first character, and that the line
+#    ENDS with exactly that member's name (a link line cannot) - never a free parse of the human listing.
+#    The pinned archive is 3427 regular files. A link-first-then-descendant archive therefore fails
+#    here, before its link could ever exist on disk.
+# After extraction (defence in depth): no reparse point, exactly one top-level `python`, no
+# archive-supplied `._pth`, and the files the interpreter needs. Then `python<MAJ><MIN>._pth` is written
+# beside python.exe: Lib, DLLs, `.`, Lib\site-packages, the bound source, `import site`. Its presence keeps
+# the interpreter isolated (PYTHONPATH and registry ignored) and carries the source on sys.path - the
+# semantics the embeddable build's `._pth` had. A failed or partial stage is discarded by the next call.
+function Assert-StagePathNotRedirected([string]$StageDir, [string]$TrustedRoot) {
+  $sep = [IO.Path]::DirectorySeparatorChar
+  $root = [IO.Path]::GetFullPath($TrustedRoot).TrimEnd('\', '/')
+  $p = [IO.Path]::GetFullPath($StageDir).TrimEnd('\', '/')
+  if (-not $p.StartsWith($root + $sep, [StringComparison]::OrdinalIgnoreCase)) {
+    Die ("The runtime stage " + $p + " is not inside " + $root + "; nothing was extracted.")
+  }
+  while ($p.Length -gt $root.Length) {
+    $item = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
+    if ($item -and ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+      Die ("The runtime stage path " + $p + " is a reparse point (junction or link); refusing to clear or extract through it.")
+    }
+    $p = [IO.Path]::GetDirectoryName($p)
+  }
+}
+function Expand-PinnedPythonRuntime([string]$Archive, [string]$StageDir, [string]$BindSource, [string]$TrustedRoot) {
+  if (-not $script:TarExe -or -not (Test-Path -LiteralPath $script:TarExe -PathType Leaf)) {
+    Die ("The Windows tar extractor is missing (" + $script:TarExe + "). The pinned Python runtime is a " +
+         "tar.gz and is extracted only by the in-box tar of Windows Server 2019 or later; nothing was changed.")
+  }
+  $eap = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = 'Continue'
+    $names = @(& $script:TarExe -tzf $Archive 2>$null)
+    $rcNames = $LASTEXITCODE
+    $lines = @(& $script:TarExe -tvzf $Archive 2>$null)
+    $rcLines = $LASTEXITCODE
+  } finally { $ErrorActionPreference = $eap }
+  if ($rcNames -ne 0 -or $rcLines -ne 0 -or $names.Count -eq 0 -or $lines.Count -ne $names.Count) {
+    Die ("The pinned Python runtime archive could not be listed consistently (tar exit " + $rcNames + "/" + $rcLines +
+         ", " + $names.Count + "/" + $lines.Count + " entries); nothing was extracted.")
+  }
+  for ($i = 0; $i -lt $names.Count; $i++) {
+    $name = "" + $names[$i]
+    $segs = $name.Split('/')
+    if ($segs[0] -ne 'python' -or $name.Contains('\') -or $name.Contains(':') -or
+        @($segs | Where-Object { $_ -eq '' -or $_ -eq '.' -or $_ -eq '..' }).Count) {
+      Die ("The pinned Python runtime archive has an unsafe or unexpected member '" + $name + "'; nothing was extracted.")
+    }
+    $line = "" + $lines[$i]
+    if (-not ($line -cmatch '^-[-rwxsStT]{9}[ +]') -or -not $line.EndsWith(' ' + $name, [StringComparison]::Ordinal)) {
+      Die ("The pinned Python runtime archive member '" + $name + "' is not a regular file (link, directory or special entry); nothing was extracted.")
+    }
+  }
+  if ($names -notcontains 'python/python.exe') { Die "The pinned Python runtime archive has no python/python.exe; nothing was extracted." }
+  Assert-StagePathNotRedirected $StageDir $TrustedRoot
+  Remove-Item -LiteralPath $StageDir -Recurse -Force -ErrorAction SilentlyContinue
+  if (Test-Path -LiteralPath $StageDir) { Die ("A previous runtime staging directory could not be cleared: " + $StageDir) }
+  New-Item -ItemType Directory -Force -Path $StageDir | Out-Null
+  Assert-StagePathNotRedirected $StageDir $TrustedRoot
+  $eap = $ErrorActionPreference
+  try {
+    $ErrorActionPreference = 'Continue'
+    $out = @(& $script:TarExe -xzf $Archive -C $StageDir 2>&1)
+    $rc = $LASTEXITCODE
+  } finally { $ErrorActionPreference = $eap }
+  if ($script:CfmLog) { $out | ForEach-Object { Add-Content -LiteralPath $script:CfmLog -Value ("" + $_) -ErrorAction SilentlyContinue } }
+  if ($rc -ne 0) { Die ("The pinned Python runtime could not be extracted (tar exit " + $rc + "); the live runtime was not touched and a rerun starts from a clean stage.") }
+  $top = @(Get-ChildItem -LiteralPath $StageDir -Force | ForEach-Object { $_.Name })
+  if ($top.Count -ne 1 -or $top[0] -ne 'python') { Die ("The extracted runtime has unexpected top-level entries: " + ($top -join ', ')) }
+  $staged = Join-Path $StageDir 'python'
+  $links = @(Get-ChildItem -LiteralPath $staged -Recurse -Force |
+             Where-Object { $_.Attributes -band [IO.FileAttributes]::ReparsePoint })
+  if ($links.Count) { Die ("The extracted runtime contains a link or reparse point: " + $links[0].FullName) }
+  if (@(Get-ChildItem -LiteralPath $staged -Filter '*._pth' -Force).Count) {
+    Die "The extracted runtime carries its own path policy (._pth); refusing an archive whose import path this installer did not write."
+  }
+  $mm = $script:PythonRuntimeVersion.Split('.')
+  foreach ($rel in @('python.exe', ('python' + $mm[0] + $mm[1] + '.dll'), 'Lib\os.py', 'Lib\site.py', 'DLLs\_ssl.pyd')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $staged $rel) -PathType Leaf)) {
+      Die ("The extracted runtime has an unexpected layout (no " + $rel + "); the live runtime was not touched.")
+    }
+  }
+  $pthPath = Join-Path $staged ('python' + $mm[0] + $mm[1] + '._pth')
+  @('Lib', 'DLLs', '.', 'Lib\site-packages', $BindSource, 'import site') |
+    Set-Content -LiteralPath $pthPath -Encoding ascii
+  return $staged
+}
+# <<< pinned runtime extraction
+
 function Initialize-PackagedRecoveryRuntime {
   if ($script:RecoveryRuntimeKind -eq 'package') { return }
   if (-not $InstallerSeries -or -not $RuntimeTemp) {
     Die "A lifecycle journal survives without the installed runtime. Re-run from a complete verified Series 2 package; loose scripts cannot supply recovery authority."
   }
-  $root = Join-Path $RuntimeTemp 'lifecycle-recovery-runtime'
+  # Keep this private component short: pinned wheel members can reach MAX_PATH under user TEMP.
+  # The random, verified RuntimeTemp ancestor and its cleanup/redirect protections are unchanged.
+  $root = Join-Path $RuntimeTemp 'r'
   $source = Join-Path $root 'source'
   $sourceArchive = Join-Path $RuntimeRoot 'corpusfm-recovery-source.zip'
-  $py = Join-Path $root 'python.exe'
+  # The same layout as the installed runtime: <root>\python\python.exe, published from a stage.
+  $pyRoot = Join-Path $root 'python'
+  # Longest installed member in the pinned Anthropic 2.12.0 wheel (manifest regression in tests).
+  # Refuse an unusually long TEMP early instead of failing halfway through recovery dependency setup.
+  $longestRecoveryWheelMember = 'anthropic\types\beta\organization\claude_code\managed_settings\beta_claude_code_managed_settings_organization_mode_param.py'
+  $longestRecoveryPath = Join-Path (Join-Path $pyRoot 'Lib\site-packages') $longestRecoveryWheelMember
+  if ($longestRecoveryPath.Length -ge 260) {
+    Die "The temporary recovery dependency path exceeds the legacy Windows path limit. Re-run this verified package with a shorter TEMP path; the journal remains untouched."
+  }
+  $py = Join-Path $pyRoot 'python.exe'
   Info "Preparing a temporary verified-package lifecycle recovery runtime"
   if (-not (Test-Path -LiteralPath $sourceArchive -PathType Leaf)) {
     Die "The verified package lacks its private lifecycle recovery source."
@@ -736,19 +941,20 @@ function Initialize-PackagedRecoveryRuntime {
   if (-not (Test-Path -LiteralPath (Join-Path $source 'corpusfm\lifecycle\__main__.py') -PathType Leaf)) {
     Die "The lifecycle recovery source archive has an unexpected layout."
   }
-  $zip = Get-VerifiedInput $script:PythonEmbedRecord $InputsDir
+  $archive = Get-VerifiedInput $script:PythonRuntimeRecord $InputsDir
   $getpip = Get-VerifiedInput $script:GetPipRecord $InputsDir
   New-Item -ItemType Directory -Force -Path $root | Out-Null
-  Expand-Archive -LiteralPath $zip -DestinationPath $root -Force
+  $staged = Expand-PinnedPythonRuntime $archive (Join-Path $root 'python.extract') $source $RuntimeTemp
+  Assert-StagePathNotRedirected $pyRoot $RuntimeTemp
+  Remove-Item -LiteralPath $pyRoot -Recurse -Force -ErrorAction SilentlyContinue
+  if (Test-Path -LiteralPath $pyRoot) { Die "A previous recovery runtime could not be cleared; the journal remains untouched." }
+  Move-Item -LiteralPath $staged -Destination $pyRoot
+  Remove-Item -LiteralPath (Join-Path $root 'python.extract') -Recurse -Force -ErrorAction SilentlyContinue
   if (-not (Test-Path -LiteralPath $py -PathType Leaf)) {
     Die "The pinned recovery Python archive has an unexpected layout; the journal remains untouched."
   }
-  $pth = Get-ChildItem -LiteralPath $root -Filter 'python*._pth' | Select-Object -First 1
-  if (-not $pth) { Die "The recovery Python path policy file is missing; the journal remains untouched." }
-  @("python$($script:PythonRuntimeVersion.Split('.')[0])$($script:PythonRuntimeVersion.Split('.')[1]).zip",
-    ".", "Lib\site-packages", $source, "import site") |
-    Set-Content -LiteralPath $pth.FullName -Encoding ascii
-  & $py $getpip --no-warn-script-location >> $script:CfmLog 2>&1
+  # This initializer runs inside Get-LcState: bootstrap chatter is log data, never status output.
+  Cfm-Run "recovery pip bootstrap" $py $getpip --no-warn-script-location $script:PipPin | Out-Null
   if ($LASTEXITCODE -ne 0) { Die "Recovery pip bootstrap failed; the journal remains untouched." }
   $req = Join-Path $RuntimeRoot 'installer\requirements-server.txt'
   $constraints = Join-Path $RuntimeRoot 'installer\constraints-server-win-py313.txt'
@@ -847,7 +1053,7 @@ function Lc-Json($obj) { return ($obj | ConvertTo-Json -Depth 20 -Compress) }
 $script:CfmConfigDir = ''; $script:CfmStateDir = ''; $script:CfmSecretsDir = ''
 $script:CfmLogDir = '';    $script:CfmRunDir = ''
 function Lc-LoadOsLayout {
-  $lines = (& $script:Py -c "from corpusfm.lifecycle.os_layout import platform_os_layout as p`nl = p()`nprint(l.config_dir)`nprint(l.state_dir)`nprint(l.secrets_dir)`nprint(l.log_dir)`nprint(l.run_dir)" 2>&1)
+  $lines = (& (Get-CfmLifecyclePython) -c "from corpusfm.lifecycle.os_layout import platform_os_layout as p`nl = p()`nprint(l.config_dir)`nprint(l.state_dir)`nprint(l.secrets_dir)`nprint(l.log_dir)`nprint(l.run_dir)" 2>&1)
   if ($LASTEXITCODE -ne 0 -or $lines.Count -lt 5) { Die "could not read this platform's OS layout." }
   $script:CfmConfigDir  = ("" + $lines[0]).Trim()
   $script:CfmStateDir   = ("" + $lines[1]).Trim()
@@ -990,7 +1196,7 @@ function Lc-RunRaw([string[]]$LcArgs) {
   $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   $errFile = [System.IO.Path]::GetTempFileName()
   try {
-    $script:LcRawOut = (& $script:Py -m corpusfm.lifecycle @LcArgs 2>$errFile | Out-String)
+    $script:LcRawOut = (& (Get-CfmLifecyclePython) -m corpusfm.lifecycle @LcArgs 2>$errFile | Out-String)
     $script:LcRawRc = $LASTEXITCODE
   } finally {
     $ErrorActionPreference = $eap
@@ -1051,7 +1257,7 @@ sys.stdout.write(verb)
   $errFile = [System.IO.Path]::GetTempFileName()
   $probeFile = New-CfmProbeFile $probe
   try {
-    $out = ($observationJson | & $script:Py $probeFile $script:CfmStorageMode $repair 2>$errFile | Out-String)
+    $out = ($observationJson | & (Get-CfmLifecyclePython) $probeFile $script:CfmStorageMode $repair 2>$errFile | Out-String)
     $rc = $LASTEXITCODE
   } finally {
     $ErrorActionPreference = $eap
@@ -1121,7 +1327,7 @@ function Lc-RunFramedRaw($what, [string[]]$LcArgs, $account, $password) {
       Die ("this PowerShell host does not provide ProcessStartInfo." + $needed + "; the credential frame cannot be delivered and no operation was attempted.")
     }
   }
-  $psi.FileName = $script:Py                     # the authoritative absolute interpreter
+  $psi.FileName = (Get-CfmLifecyclePython)                  # the authoritative absolute interpreter
   $psi.Arguments = Encode-WindowsCommandLine (@('-m','corpusfm.lifecycle') + $LcArgs)
   $psi.RedirectStandardInput = $true
   $psi.RedirectStandardOutput = $true
@@ -1181,7 +1387,7 @@ function Lc-FmsTransport {
 
 function Lc-Run($what, [string[]]$LcArgs) {
   $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  $out = (& $script:Py -m corpusfm.lifecycle @LcArgs 2>&1 | Out-String)
+  $out = (& (Get-CfmLifecyclePython) -m corpusfm.lifecycle @LcArgs 2>&1 | Out-String)
   $rc = $LASTEXITCODE
   $ErrorActionPreference = $eap
   Cfm-Logline $out
@@ -1356,7 +1562,7 @@ function Invoke-CfmLifecycleRecovery {
   }
   $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   try {
-    & $script:Py -m corpusfm.lifecycle @childArgs | Out-Host
+    & (Get-CfmLifecyclePython) -m corpusfm.lifecycle @childArgs | Out-Host
     $rc = $LASTEXITCODE
   } finally { $ErrorActionPreference = $eap }
   return $rc
@@ -1372,6 +1578,44 @@ function Complete-CfmOwedLifecycleRecovery {
   Die ("The prior lifecycle recovery did not complete (exit " + $recoveryRc +
        "). Its journal and recovery evidence remain in place. Re-run this same verified" +
        " Series 2 package to try recovery again.")
+}
+
+# THE INSTALLED LIFECYCLE DEPENDENCY, asked of the CANONICAL installed interpreter (1478). Observed on
+# Windows: an interrupted update replaced python\ with PBS 3.13.18 + pip and stopped before the
+# dependency step, so the published installation's `status --json` died on `import yaml` and
+# Get-LcState refused - the box could not be continued by its own installer. This is an import-only
+# health probe of that one third-party module the lifecycle CLI's import graph needs; it never runs
+# lifecycle code, never reads status, and catches nothing but ImportError from that one import.
+# Answers: 'present' (exact sentinel, exit 0), 'missing' (exact sentinel, exit 3), otherwise
+# 'unknown' - which changes nothing: the existing status read and its refusals still decide.
+# A FILE, never `-c` (Windows PowerShell 5.1 strips embedded quotes from native arguments).
+$script:CfmDependencyMissingSentinel = 'CFM-LIFECYCLE-DEPENDENCY-UNIMPORTABLE yaml'
+$script:CfmDependencyPresentSentinel = 'CFM-LIFECYCLE-DEPENDENCY-PRESENT yaml'
+$script:CfmInstalledPy = $null; $script:CfmInstalledRecoverySource = $null; $script:CfmRecoveryPy = $null
+function Test-CfmInstalledLifecycleDependency([string]$Interpreter) {
+  $probe = @'
+import importlib
+try:
+    importlib.import_module("yaml")
+except ImportError as exc:
+    print("CFM-LIFECYCLE-DEPENDENCY-UNIMPORTABLE yaml")
+    raise SystemExit(3)
+print("CFM-LIFECYCLE-DEPENDENCY-PRESENT yaml")
+'@
+  $probeFile = New-CfmProbeFile $probe
+  $out = ''; $rc = -1
+  try {
+    $eapD = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    try {
+      $out = (& $Interpreter $probeFile 2>$null | Out-String).Trim()
+      $rc = $LASTEXITCODE
+    } finally { $ErrorActionPreference = $eapD }
+  } finally {
+    Remove-Item -LiteralPath $probeFile -Force -ErrorAction SilentlyContinue
+  }
+  if ($rc -eq 3 -and $out -ceq $script:CfmDependencyMissingSentinel) { return 'missing' }
+  if ($rc -eq 0 -and $out -ceq $script:CfmDependencyPresentSentinel) { return 'present' }
+  return 'unknown'
 }
 
 $script:LcStateRaw = $null
@@ -1407,6 +1651,30 @@ function Get-LcState {
     Initialize-PackagedRecoveryRuntime
     $lifecyclePackage = Join-Path $script:RecoverySource 'corpusfm\lifecycle\__main__.py'
   }
+  # A PUBLISHED installation whose installed interpreter DEMONSTRABLY cannot import the lifecycle
+  # dependency reads its status through the verified package runtime instead (1478). Only with
+  # authority present: without it the traceless-debris route below is unchanged. Only on the exact
+  # 'missing' answer: 'unknown' falls through to the existing read and its refusals.
+  if ($script:RecoveryRuntimeKind -ne 'package' -and (Test-Path $script:Py) -and
+      (Test-Path $lifecyclePackage -PathType Leaf) -and (Test-CfmInstallationAuthority) -and
+      (Test-CfmInstalledLifecycleDependency $script:Py) -eq 'missing') {
+    if (-not $InstallerSeries -or -not $RuntimeTemp -or
+        -not (Test-Path -LiteralPath (Join-Path $RuntimeRoot 'corpusfm-recovery-source.zip') -PathType Leaf)) {
+      Die ("An installation record exists but its installed interpreter " + $script:Py + " cannot import" +
+           " the lifecycle dependency (yaml), and this installer carries no verified package recovery" +
+           " runtime to read it with. Re-run from a complete verified Series 2 package. Nothing has been changed.")
+    }
+    Warn ("The installed interpreter " + $script:Py + " cannot import the lifecycle dependency (yaml);" +
+          " reading this installation through the verified package runtime.")
+    $script:CfmInstalledPy = $script:Py
+    $script:CfmInstalledRecoverySource = $script:RecoverySource
+    Initialize-PackagedRecoveryRuntime
+    $script:CfmRecoveryPy = $script:Py
+    $script:CfmDependencyRecovery = $true
+    # Runtime work always keeps the installed target; lifecycle alone uses the saved package runtime.
+    $script:Py = $script:CfmInstalledPy
+    $lifecyclePackage = Join-Path $script:RecoverySource 'corpusfm\lifecycle\__main__.py'
+  }
   if (-not (Test-Path $script:Py) -or -not (Test-Path $lifecyclePackage -PathType Leaf)) {
     # Dependency preparation is deliberately resumable. An interrupted fresh run may have created
     # Python/MinGit and the fixed empty support directories without ever installing application
@@ -1419,11 +1687,12 @@ function Get-LcState {
     $script:LcStateRaw = ''
     return $script:LcStateRaw
   }
+  $lcPy = Get-CfmLifecyclePython
   # stdout SEPARATE from stderr, and the exit status kept. An unresolved or invalid status
   # legitimately exits non-zero AND carries valid JSON, so the parsed STATE is what routes - never
   # the exit code alone, and never "non-zero means nothing to see".
   $eapS = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  $raw = (& $Py -m corpusfm.lifecycle status --json 2>$null | Out-String)
+  $raw = (& $lcPy -m corpusfm.lifecycle status --json 2>$null | Out-String)
   $rc = $LASTEXITCODE
   $ErrorActionPreference = $eapS
   if (-not ($raw.Trim())) {
@@ -1479,7 +1748,7 @@ if "journal" not in value or "locator" not in value:
   $strictRc = 1
   try {
     $eapS = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    Cfm-Logline (($raw | & $Py $probeFile 2>&1 | Out-String))
+    Cfm-Logline (($raw | & $lcPy $probeFile 2>&1 | Out-String))
     $strictRc = $LASTEXITCODE
     $ErrorActionPreference = $eapS
   } finally {
@@ -1525,7 +1794,7 @@ print(json.dumps(classify(request), separators=(",", ":"), sort_keys=True))
   $errFile = [System.IO.Path]::GetTempFileName()
   try {
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    $disp = (& $script:Py $probeFile $script:RecoverySource $script:CfmJournalFile `
+    $disp = (& (Get-CfmLifecyclePython) $probeFile $script:RecoverySource $script:CfmJournalFile `
       $script:InstallDir 2>$errFile | Out-String)
     $rc = $LASTEXITCODE
   } finally {
@@ -1569,7 +1838,7 @@ function Resume-PackagedInterruptedUninstall([string]$InstallationId) {
   } else {
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
-      $out = (& $script:Py -m corpusfm.lifecycle @args 2>&1 | Out-String)
+      $out = (& (Get-CfmLifecyclePython) -m corpusfm.lifecycle @args 2>&1 | Out-String)
       $rc = $LASTEXITCODE
     } finally { $ErrorActionPreference = $eap }
     Cfm-Logline $out
@@ -2060,7 +2329,7 @@ function La-LcRun([string]$Intent, $Prior, [string]$What, [string[]]$LcArgs) {
   if (-not $script:CfmAttempt) { return (Lc-Run $What $LcArgs) }
   La-ProviderBegin $Intent $Prior $Intent
   $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-  $out = (& $script:Py -m corpusfm.lifecycle @LcArgs 2>&1 | Out-String)
+  $out = (& (Get-CfmLifecyclePython) -m corpusfm.lifecycle @LcArgs 2>&1 | Out-String)
   $rc = $LASTEXITCODE
   $ErrorActionPreference = $eap
   Cfm-Logline $out
@@ -2080,7 +2349,7 @@ function La-Field($Text, [string[]]$Keys) {
 function La-Lifecycle([string[]]$LcArgs) {
   $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
   try {
-    $out = (& $script:Py -m corpusfm.lifecycle @LcArgs 2>$null | Out-String)
+    $out = (& (Get-CfmLifecyclePython) -m corpusfm.lifecycle @LcArgs 2>$null | Out-String)
     $script:LaLifecycleRc = $LASTEXITCODE
   } finally { $ErrorActionPreference = $eap }
   Cfm-Logline $out
@@ -2153,7 +2422,7 @@ function La-AttemptDiscard([string]$InstallationId) {
   } else {
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     try {
-      $out = (& $script:Py -m corpusfm.lifecycle @discardArgs 2>&1 | Out-String)
+      $out = (& (Get-CfmLifecyclePython) -m corpusfm.lifecycle @discardArgs 2>&1 | Out-String)
       $rc = $LASTEXITCODE
     } finally { $ErrorActionPreference = $eap }
     Cfm-Logline $out
@@ -2352,7 +2621,7 @@ print(json.dumps(classify(request), separators=(",", ":"), sort_keys=True))
   $errFile = [System.IO.Path]::GetTempFileName()
   try {
     $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    $disp = ($resultJson | & $script:Py $probeFile $script:Src $provider $exitCode `
+    $disp = ($resultJson | & (Get-CfmLifecyclePython) $probeFile $script:Src $provider $exitCode `
       $script:InstallationId $script:CfmGeneration $script:CfmStorageMode $script:InstallDir `
       $script:CfmJournalFile 2>$errFile | Out-String)
     $rc = $LASTEXITCODE
@@ -2970,8 +3239,18 @@ if ((Get-Service 'FileMaker Server' -ErrorAction SilentlyContinue).Status -ne 'R
 # guidance instead of after the install. 200/401 = enabled (401 = up + unauthenticated, expected).
 # The installer REQUIRES the administrator to enable OData; it does NOT auto-toggle FMS settings, and
 # -NoBootstrap is retired, so there is no longer a parameter that defers this question.
+# FMS WEB-FRONT PREFLIGHT (packet 1468, read-only, runs FIRST): OData is served THROUGH the FMS
+# HTTPS web front, so a missing OData answer has two causes with two remedies. Code returns the real
+# status of ANY HTTP response (401/404/500/502 included - the web front answered) and -1 only when
+# nothing answered (TCP/TLS failure or timeout), where "enable OData" would be the wrong advice. We
+# never start, restart, enable or reconfigure FMS.
+$fmsWebHelp = "Confirm FileMaker Server is fully started and its HTTPS web front (IIS 'FMWebSite' or Claris nginx on port 443, which serves the Admin Console and OData) is running, then re-run. This is not an OData setting; the installer does not start, restart or reconfigure FileMaker Server."
+$webPre = Code 'https://localhost/'
+if ($webPre -ge 100 -and $webPre -le 599) { Ok "FileMaker Server HTTPS web front answered (HTTP $webPre)" }
+else { Die ("FileMaker Server's HTTPS web front gave no HTTP response at https://localhost/ (connection refused, TLS failure or timeout). " + $fmsWebHelp) }
 $odataPre = Code 'https://localhost/fmi/odata/v4/'
 if ($odataPre -eq 200 -or $odataPre -eq 401) { Ok "OData API enabled (HTTP $odataPre)" }
+elseif ($odataPre -lt 100) { Die ("FileMaker Server's HTTPS web front stopped answering during the OData check (no HTTP response). " + $fmsWebHelp) }
 else { Die ("OData API is required but not responding (HTTP " + $odataPre + "). Enable it in the FileMaker Server Admin Console (Connectors -> FileMaker OData API), then re-run.") }
 
 # Port: the loopback web port is an implementation constant, so it must be free unless it is our own
@@ -3261,7 +3540,7 @@ if (Test-Path $InstallDir) {
   # service definition this is resumable preparation, not an unknown CORPUSfm installation. Keep
   # the recognition narrow at the root: arbitrary files, extra directories, product source, or a
   # populated immutable-product directory still take the refusal paths below.
-  $residueRootNames = @('bin','downloads','git','lib','proxy','python','services')
+  $residueRootNames = @('bin','downloads','git','git.staged','git.previous','lib','proxy','python','services')
   $unexpectedResidue = @($existing | Where-Object {
     -not $_.PSIsContainer -or $_.Name -notin $residueRootNames
   })
@@ -3411,8 +3690,8 @@ Cfm-Confirm -Prompt 'Proceed?'
 function Stage-VerifiedInputs {
   $need = @()
   $runtime = Get-BundledPythonState
-  if ($ReplaceAside -or -not $runtime.Ok) { $need += @($script:PythonEmbedRecord, $script:GetPipRecord) }
-  if ($ReplaceAside -or -not (Test-Path $Git)) { $need += $script:MinGitRecord }
+  if ($ReplaceAside -or -not $runtime.Ok) { $need += @($script:PythonRuntimeRecord, $script:GetPipRecord) }
+  if ($ReplaceAside -or (Get-ManagedMinGitState).Action -ne 'keep') { $need += $script:MinGitRecord }
   if ($ReplaceAside -or -not (Test-Path (Join-Path $SvcDir 'WinSW.exe'))) { $need += $script:WinSwRecord }
   foreach ($r in $need) {
     Info ("Acquiring and verifying " + $r.Name)
@@ -3533,20 +3812,22 @@ Info "Dependency bootstrap"
 # egress); only a real connection failure (Code -1) counts as down. Retry past a transient blip.
 $egress = $false
 for ($i=0; $i -lt 3 -and -not $egress; $i++) { if ((Code 'https://github.com') -ge 0) { $egress = $true } else { Start-Sleep -Seconds 3 } }
-if ($egress) { Ok "Internet egress OK" } else { Die "No internet egress (need https to python.org + github.com to fetch Python/git/deps). Check the proxy/firewall." }
-# EMBEDDABLE Python: a plain ZIP, no MSI, no machine-wide registration. This is deliberate - the MSI
-# installer leaves global state that a file-delete can't undo (a stuck registration makes a
-# same-version reinstall no-op to an empty dir). Extract-and-delete is always clean.
+if ($egress) { Ok "Internet egress OK" } else { Die "No internet egress (need https to github.com + pypi.org to fetch Python/git/deps). Check the proxy/firewall." }
+# A RELOCATABLE Python: an archive extracted into the install tree, no MSI, no machine-wide
+# registration. This is deliberate - the MSI installer leaves global state that a file-delete can't
+# undo (a stuck registration makes a same-version reinstall no-op to an empty dir). Extract-and-delete
+# is always clean.
 #
-# ALIGNED to the same CPython the Linux installer bundles (python-build-standalone 3.13.16) - so one
-# validated interpreter version runs on both platforms and a bump is one re-pin per OS. The download
-# is SHA256-PINNED: a mismatch Dies before extract, so a tampered/wrong artifact can never become the
-# runtime. To bump: change the version, size and SHA256 together (python.org embeddable zip, from an
-# independent download - installer/SPEC.md), then regenerate constraints-server-win-py<MAJ><MIN>.txt on a Windows box.
+# THE SAME CPython THE LINUX INSTALLER BUNDLES: python-build-standalone 3.13.18 (release 20261110),
+# the `install_only` build, so one validated interpreter version runs on both platforms and a bump is
+# one re-pin per OS. The download is SHA256-PINNED: a mismatch Dies before extract, so a
+# tampered/wrong artifact can never become the runtime. To bump: change the version, release tag,
+# size and SHA256 together (from an independent download - installer/SPEC.md), then revalidate
+# constraints-server-win-py<MAJ><MIN>.txt on a Windows box.
 $pyVer = $script:PythonRuntimeVersion
 # Runtime HEALTH = the exact pinned version, a working ssl, AND a pip that runs. A matching interpreter
 # with no working pip is NOT healthy: a rerun after a failed pip bootstrap must replace it, never skip
-# the bootstrap and die later at `pip upgrade`. Any unhealthy runtime is replaced whole (a working older
+# the bootstrap and die later at `pip (exact)`. Any unhealthy runtime is replaced whole (a working older
 # interpreter is NOT left in place; wiping $PyDir also clears the old site-packages so the deps stage
 # rebuilds the graph against the new interpreter's ABI).
 function Ensure-BundledPython {
@@ -3555,31 +3836,47 @@ function Ensure-BundledPython {
   # EVERYTHING THE REPLACEMENT NEEDS IS ACQUIRED AND VERIFIED BEFORE THE WIPE (normally already staged
   # before the first service stop; a staged file is re-hashed here, not trusted). A failed or garbage
   # download Dies with the old runtime still on disk, never stranding the box with no interpreter.
-  Info "Acquiring embeddable Python $pyVer ..."
-  $zip = Get-VerifiedInput $script:PythonEmbedRecord $InputsDir
-  Ok "Embeddable Python SHA256 verified"
+  Info "Acquiring the pinned CPython $pyVer runtime ..."
+  $archive = Get-VerifiedInput $script:PythonRuntimeRecord $InputsDir
+  Ok "Python runtime SHA256 verified"
   $getpip = Get-VerifiedInput $script:GetPipRecord $InputsDir
+  # ...AND EXTRACTED AND PROVEN IN A STAGE BEFORE THE WIPE. An unsafe, unreadable or wrongly laid out
+  # archive Dies here with the old runtime still in place; the stage lives under $Dl (same volume, a
+  # recognized residue root) and is discarded by the next attempt. The `._pth` written there binds the
+  # interpreter to $Src - PYTHONPATH is ignored under a `._pth`, which is also why the canonical
+  # service definitions rendered at phase 20 need no PYTHONPATH entry: the interpreter carries it.
+  $stage = Join-Path $Dl 'python-runtime.extract'
+  $staged = Expand-PinnedPythonRuntime $archive $stage $Src $InstallDir
   if (Test-Path $PyDir) {
     if ($state.Version -and $state.Version -ne $pyVer) { Info ("Replacing bundled Python " + $state.Version + " -> $pyVer (aligned to the Linux CPython).") }
     else { Warn "Existing Python is broken/partial - reinstalling." }
     Remove-Item $PyDir -Recurse -Force -ErrorAction SilentlyContinue
   }
-  Expand-Archive -Path $zip -DestinationPath $PyDir -Force
-  if (-not (Test-Path $Py)) { Die "Embeddable Python extract failed (no python.exe at $Py)." }
-  # The ._pth controls sys.path AND disables env (PYTHONPATH is ignored under a ._pth) - so we
-  # enable site (for pip), add Lib\site-packages (where pip installs), and put the app source
-  # ($Src) directly on the path (since PYTHONPATH won't be honored). This is also why the canonical
-  # service definitions rendered at phase 20 need no PYTHONPATH entry: the interpreter carries it.
-  $pth = Get-ChildItem $PyDir -Filter 'python*._pth' | Select-Object -First 1
-  @("python$($pyVer.Split('.')[0])$($pyVer.Split('.')[1]).zip", ".", "Lib\site-packages", $Src, "import site") |
-    Set-Content -Path $pth.FullName -Encoding ascii
-  # Bootstrap pip (embeddable omits ensurepip) from the verified get-pip.py acquired above.
+  # Never overlay: remains of a previous layout (an embeddable build keeps .pyd files at its root, on
+  # `.`) would shadow the new interpreter's DLLs. The staged runtime is kept for the rerun.
+  if (Test-Path $PyDir) { Die ("The previous Python runtime at $PyDir could not be removed completely; the verified replacement is staged at $stage and a rerun retries.") }
+  Move-Item -LiteralPath $staged -Destination $PyDir
+  Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+  if (-not (Test-Path $Py)) { Die "Python runtime placement failed (no python.exe at $Py)." }
+  # The archive already carries pip; the pinned get-pip (the same record the recovery runtime uses)
+  # still runs, so pip comes from one reviewed identity on both paths.
   Info "Bootstrapping pip ..."
-  Cfm-Run "pip bootstrap" $Py $getpip --no-warn-script-location
-  if (-not (Get-BundledPythonState).Ok) { Die "pip bootstrap failed in embeddable Python." }
+  Cfm-Run "pip bootstrap" $Py $getpip --no-warn-script-location $script:PipPin
+  if (-not (Get-BundledPythonState).Ok) { Die "pip bootstrap failed in the bundled Python." }
+}
+# THE TARGET IS THE CANONICAL INSTALLED INTERPRETER (1478). When Get-LcState read a dependency-broken
+# installation through the verified package runtime, $script:Py names that TEMPORARY runtime: its
+# health would otherwise be judged here and dependencies installed into it. Get-LcState restored the
+# installed target immediately; reassert it here. The getter keeps lifecycle calls on the package (and the
+# package source) until the installed graph is proven after the locked dependency install.
+if ($script:CfmDependencyRecovery) {
+  $script:Py = $script:CfmInstalledPy
+  if (-not $script:Py -or $script:Py -ne (Join-Path $PyDir 'python.exe')) {
+    Die "The canonical installed interpreter could not be restored before the runtime step; nothing further was changed."
+  }
 }
 Ensure-BundledPython
-Ok ("Python: " + (& $Py --version) + " (embeddable)")
+Ok ("Python: " + (& $Py --version) + " (python-build-standalone)")
 
 # The environment every INSTALLER-RUN Python child inherits. It is not, and must not be confused
 # with, the service definition's environment: the definitions rendered at phase 20 are built by
@@ -3589,11 +3886,69 @@ $env:HOME = $ConfigHome
 $env:PYTHONPATH = $Src
 $env:CORPUSFM_MODE = 'server'
 
+# Install, or version-aware replace, the MANAGED MinGit only (1478). The verified bytes are extracted
+# beside the live copy and must report the record's version before anything is renamed; the live copy
+# is then set aside, the staged copy promoted, and the old copy removed. Every failure before the
+# promotion leaves (or restores) the existing copy and removes the staged one, so a rerun retries.
 function Install-MinGit {
-  if (Test-Path $Git) { return }
-  Info "Installing MinGit ..."
+  $script:Git = $script:ManagedGit
+  if (-not (Test-Path -LiteralPath $GitHome) -and
+      (Test-Path -LiteralPath (Join-Path $GitPrevious 'cmd\git.exe') -PathType Leaf)) {
+    Info "Restoring the managed MinGit set aside by an interrupted replacement ..."
+    Move-Item -LiteralPath $GitPrevious -Destination $GitHome -ErrorAction Stop
+  }
+  $state = Get-ManagedMinGitState
+  if ($state.Action -eq 'keep') {
+    Remove-Item -LiteralPath $GitStaged, $GitPrevious -Recurse -Force -ErrorAction SilentlyContinue
+    return
+  }
+  if ($state.Action -eq 'replace') {
+    $was = if ($state.Version) { $state.Version } else { 'an unreadable version' }
+    Info ("Replacing the managed MinGit " + $was + " -> " + $script:MinGitRecord.Version + " ...")
+  } else { Info "Installing MinGit ..." }
   $zip = Get-VerifiedInput $script:MinGitRecord $InputsDir
-  Expand-Archive -Path $zip -DestinationPath (Join-Path $InstallDir 'git') -Force
+  if (-not (Clear-MinGitSibling $GitStaged)) {
+    Die ("The MinGit staging directory " + $GitStaged + " could not be cleared. The managed Git was left unchanged; remove it (close processes using it) and rerun.")
+  }
+  Expand-Archive -Path $zip -DestinationPath $GitStaged -Force
+  $staged = Get-MinGitVersion (Join-Path $GitStaged 'cmd\git.exe')
+  if ($staged -ne $script:MinGitRecord.Version) {
+    Remove-Item -LiteralPath $GitStaged -Recurse -Force -ErrorAction SilentlyContinue
+    Die ("The verified MinGit reports '" + $staged + "', expected " + $script:MinGitRecord.Version +
+         ". The existing managed Git was left unchanged.")
+  }
+  $setAside = $false
+  if (Test-Path -LiteralPath $GitHome) {
+    if (-not (Clear-MinGitSibling $GitPrevious)) {
+      [void](Clear-MinGitSibling $GitStaged)
+      Die ("An earlier MinGit backup at " + $GitPrevious + " could not be cleared. The managed Git was left unchanged; remove it (close processes using it) and rerun.")
+    }
+    try { Move-Item -LiteralPath $GitHome -Destination $GitPrevious -ErrorAction Stop; $setAside = $true }
+    catch {
+      Remove-Item -LiteralPath $GitStaged -Recurse -Force -ErrorAction SilentlyContinue
+      Die ("The managed MinGit could not be set aside (" + $_.Exception.Message + "). It was left unchanged; rerun after closing processes that use it.")
+    }
+  }
+  try { Move-Item -LiteralPath $GitStaged -Destination $GitHome -ErrorAction Stop }
+  catch {
+    $why = $_.Exception.Message
+    if (-not $setAside) {
+      # Fresh install: there was no managed copy, so nothing was set aside and nothing needs restoring.
+      [void](Clear-MinGitSibling $GitStaged)
+      Die ("The verified MinGit could not be installed at " + $GitHome + " (" + $why + "). No managed Git existed before this run and none was set aside; rerun to retry.")
+    }
+    $restored = $false
+    if ((Test-Path -LiteralPath $GitPrevious) -and -not (Test-Path -LiteralPath $GitHome)) {
+      try { Move-Item -LiteralPath $GitPrevious -Destination $GitHome -ErrorAction Stop; $restored = $true } catch { }
+    }
+    [void](Clear-MinGitSibling $GitStaged)
+    if ($restored) {
+      Die ("The verified MinGit could not be promoted (" + $why + "). The previous managed Git was restored; rerun to retry.")
+    }
+    Die ("The verified MinGit could not be promoted (" + $why + ") and the previous managed Git could not be moved back. " +
+         "It is retained at " + $GitPrevious + "; rerun the installer to restore and retry, or move it back to " + $GitHome + ".")
+  }
+  Remove-Item -LiteralPath $GitPrevious -Recurse -Force -ErrorAction SilentlyContinue
 }
 Install-MinGit
 if (-not (Test-Path $Git)) { Die "git.exe missing after MinGit extract ($Git)." }
@@ -3895,18 +4250,18 @@ Ok ("installing " + $GitTrackedBranch + " @ " + $Short + "   version " + $Versio
 # -- The interpreter's binding to the deployed source, re-asserted on EVERY run (packet 1246-10-04)
 # The `._pth` above is written only when the interpreter is downloaded, so an update over an
 # existing interpreter never re-asserted it - and the canonical service definitions carry no
-# PYTHONPATH by design (the embeddable interpreter ignores it under a `._pth` anyway). A binding
+# PYTHONPATH by design (the bundled interpreter ignores it under a `._pth` anyway). A binding
 # that exists only on the run that installed Python is a binding an update can silently lose, and
 # the service then cannot import the application at all: measured on Linux, where the same gap left
 # both services failing ModuleNotFoundError with correct definitions.
 #
-# The required entries are PRESERVED - the stdlib zip, `.`, `Lib\site-packages` and `import site` -
+# The required entries are PRESERVED - the stdlib entries, `.`, `Lib\site-packages` and `import site` -
 # and `$Src` is added exactly once. No PYTHONPATH is introduced anywhere.
 $pthFile = Get-ChildItem $PyDir -Filter 'python*._pth' -ErrorAction SilentlyContinue | Select-Object -First 1
-if (-not $pthFile) { Die "The embeddable interpreter has no python*._pth at $PyDir; refusing to leave the source unbound." }
+if (-not $pthFile) { Die "The bundled interpreter has no python*._pth at $PyDir; refusing to leave the source unbound." }
 $pthLines = @(Get-Content $pthFile.FullName | ForEach-Object { $_.TrimEnd() })
 if ($pthLines -notcontains $Src) {
-  Info "Binding the embeddable interpreter to $Src ..."
+  Info "Binding the bundled interpreter to $Src ..."
   $insertAt = [Array]::IndexOf($pthLines, 'import site')
   if ($insertAt -lt 0) { $pthLines = @($pthLines + $Src + 'import site') }
   else { $pthLines = @($pthLines[0..($insertAt-1)] + $Src + $pthLines[$insertAt..($pthLines.Count-1)]) }
@@ -3914,8 +4269,8 @@ if ($pthLines -notcontains $Src) {
 }
 $pthAfter = @(Get-Content $pthFile.FullName | ForEach-Object { $_.TrimEnd() })
 if ($pthAfter -notcontains $Src) { Die ("The source binding did not take in " + $pthFile.FullName) }
-if ($pthAfter -notcontains 'import site') { Die ("The embeddable interpreter's import-site entry was lost from " + $pthFile.FullName) }
-if ($pthAfter -notcontains 'Lib\site-packages') { Die ("The embeddable interpreter's site-packages entry was lost from " + $pthFile.FullName) }
+if ($pthAfter -notcontains 'import site') { Die ("The bundled interpreter's import-site entry was lost from " + $pthFile.FullName) }
+if ($pthAfter -notcontains 'Lib\site-packages') { Die ("The bundled interpreter's site-packages entry was lost from " + $pthFile.FullName) }
 if (@($pthAfter | Where-Object { $_ -eq $Src }).Count -ne 1) { Die ("The source path is bound more than once in " + $pthFile.FullName) }
 
 # PROVEN WITH PYTHONPATH ABSENT AND cwd OUTSIDE THE SOURCE TREE. The service definitions carry no
@@ -3972,7 +4327,14 @@ Info "Python environment"
 # pywin32 / pywin32-ctypes; Linux pins uvloop / jeepney / SecretStorage), so reusing the Linux lock
 # here would fail to resolve. Apply only the lock that MATCHES the bundled Python; with no match,
 # resolve UNPINNED (the pre-lock behavior) rather than force a mismatched lock.
-Cfm-Run "pip upgrade" $Py -m pip install --upgrade pip; NeedExit $LASTEXITCODE "pip upgrade"
+Cfm-Run "pip (exact)" $Py -m pip install $script:PipPin; NeedExit $LASTEXITCODE "pip (exact)"
+# VecturaDB candidate (2026-11-19, pending private-VM validation): the VecturaDB DISTRIBUTION replaces
+# the `chromadb` distribution but ships the same `chromadb` import package. This interpreter and its
+# site-packages are REUSED on a same-version upgrade, so installing VecturaDB over it would overlay a
+# file tree the old distribution still claims and leave both registered. Remove the old distribution
+# first; phase 9 has already stopped every service. pip only warns (exit 0) when it is absent, so a
+# fresh runtime is unaffected. Retire when no supported upgrade source can still carry `chromadb`.
+Cfm-Run "pip uninstall superseded chromadb distribution" $Py -m pip uninstall -y chromadb; NeedExit $LASTEXITCODE "pip uninstall chromadb"
 $reqFile = Join-Path $RuntimeRoot 'installer\requirements-server.txt'
 $pyTag = (& $Py -c "import sys;print('py%d%d'%sys.version_info[:2])").Trim()
 $lockFile = Join-Path $RuntimeRoot ("installer\constraints-server-win-" + $pyTag + ".txt")
@@ -3987,6 +4349,18 @@ if (Test-Path $lockFile) {
 & $Py -c "import fastapi, uvicorn, chromadb" 2>$null
 if ($LASTEXITCODE -ne 0) { Die "Dependencies installed but a core import failed (likely the Visual C++ runtime is missing - install the VC++ 2015-2022 x64 redistributable)." }
 Ok "Dependencies installed + import-verified"
+# The installed graph is now bound and proven, so the installed source resumes lifecycle authority -
+# after the installed interpreter itself proves the dependency it was missing (1478).
+if ($script:CfmDependencyRecovery) {
+  if ((Test-CfmInstalledLifecycleDependency $script:Py) -ne 'present') {
+    Die "The installed interpreter still cannot import the lifecycle dependency (yaml) after the locked install."
+  }
+  $script:RecoverySource = $script:CfmInstalledRecoverySource
+  $script:RecoveryRuntimeKind = 'installed'
+  $script:CfmDependencyRecovery = $false
+  $script:CfmRecoveryPy = $null
+  Ok "Installed lifecycle runtime restored and import-verified"
+}
 
 # -- Installed uninstaller ----------------------------------------------------------------------
 # The public installer package exposes no standalone uninstaller. Its private source payload

@@ -267,6 +267,8 @@ def _run_windows(box, scenario, *, ref=None, password=PASSWORD):
         "Lc-Json", "Lc-AdminIdentityRequest", "Lc-FmsTransport", "Encode-WindowsArgv",
         "Encode-WindowsCommandLine", "Lc-IsOneJsonObject", "Lc-RunFramedRaw", "La-Lifecycle",
         "La-JsonObject", "La-Field"))
+    if "function Get-CfmLifecyclePython" in text:
+        functions = _ps_function(text, "Get-CfmLifecyclePython") + "\n" + functions
     script = "\n".join([
         "$ErrorActionPreference = 'Stop'",
         "function Die($m) { Write-Output ('DIE: ' + $m); exit 3 }",

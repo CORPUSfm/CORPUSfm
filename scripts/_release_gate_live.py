@@ -15,6 +15,7 @@ import json
 import os
 import pty
 import select
+import shlex
 import subprocess
 import time
 from pathlib import Path
@@ -140,6 +141,70 @@ def _result(label, passed, detail=""):
     return (label, bool(passed), detail)
 
 
+
+# ── FileMaker OData health: judged against the box's own pre-install answer ───────────
+
+ODATA_URL = "https://localhost/fmi/odata/v4/"
+ODATA_REALM = "FileMaker OData"
+
+
+def _parse_odata_probe(text: str) -> dict:
+    """``{code, realm}`` from a curl ``-D -`` header dump ending in ``CFM-CODE=<status>``.
+
+    ``code`` is ``"000"`` when curl reached nothing (a connection failure). ``realm`` is the Basic
+    realm of the LAST response's challenge, or ``None``."""
+    code, realm = "000", None
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if line.upper().startswith("HTTP/"):
+            realm = None                      # a new response: an earlier challenge is not this one's
+        low = line.lower()
+        if low.startswith("www-authenticate:"):
+            value = line.split(":", 1)[1].strip()
+            if value.lower().startswith("basic") and 'realm="' in value:
+                realm = value.split('realm="', 1)[1].split('"', 1)[0]
+        if line.startswith("CFM-CODE="):
+            code = line[len("CFM-CODE="):].strip()[:3] or "000"
+    return {"code": code, "realm": realm}
+
+
+def _odata_baseline_problem(obs: dict) -> "str | None":
+    """None when a pre-install answer is a FileMaker Server we may judge against, else why not.
+
+    Accepted: 200, or 401 carrying the FileMaker OData Basic challenge. Anything else -- a
+    connection failure, a redirect, an error, a foreign challenge -- is not a FileMaker baseline."""
+    if obs["code"] == "200":
+        return None
+    if obs["code"] == "401" and obs["realm"] == ODATA_REALM:
+        return None
+    return f"FileMaker OData answered {obs['code']} realm={obs['realm']!r}"
+
+
+def _odata_unchanged(before: dict, after: dict) -> bool:
+    """The answer after install/uninstall is the one the box gave before: same status, and for
+    401 the same realm. A connection failure afterwards is never unchanged."""
+    if after["code"] != before["code"]:
+        return False
+    return before["code"] != "401" or after["realm"] == before["realm"]
+
+
+def _odata_detail(before: dict, after: dict) -> str:
+    def fmt(o):
+        return o["code"] + (f" {o['realm']}" if o["code"] == "401" else "")
+    return f"before {fmt(before)} -> now {fmt(after)}"
+
+
+def _linux_odata(host, secrets) -> dict:
+    _, out = _ssh(host, f"curl -sk -o /dev/null -D - -w 'CFM-CODE=%{{http_code}}\\n' {ODATA_URL}",
+                  secrets, 30)
+    return _parse_odata_probe(out)
+
+
+def _win_odata(host, secrets) -> dict:
+    _, out = _pssh(host, f'curl.exe -sk -o NUL -D - -w "CFM-CODE=%{{http_code}}" {ODATA_URL}', secrets, 40)
+    return _parse_odata_probe(out)
+
+
 # ── Linux lane ─────────────────────────────────────────────────────────────────────
 
 def _linux_clean(host, secrets) -> bool:
@@ -151,7 +216,45 @@ def _linux_clean(host, secrets) -> bool:
     return rc == 0 and out.strip().endswith("CLEAN")
 
 
-def _linux_lane(release_dir, package, sidecar, host, fm_pw, cfm_pw, secrets):
+def _authenticated_sudo(remote_cmd: str) -> str:
+    """Rewrite a Linux lane command's leading sudo to read its password from stdin.
+
+    `-k` ignores any cached ticket, so EVERY call consumes exactly the one password line it is given
+    and the bytes after it (installer secrets, uninstaller answers) reach the command unshifted.
+    `-p ''` keeps sudo's prompt out of the captured output. The box's sudo policy is unchanged."""
+    for lead in ("exec sudo ", "sudo "):
+        if remote_cmd.startswith(lead):
+            return remote_cmd.replace("sudo ", "sudo -k -S -p '' ", 1)
+    raise ValueError("authenticated sudo needs a command that starts with sudo")
+
+
+def _linux_sudo_ok(host, secrets, sudo_pw: str) -> bool:
+    """Pre-mutation proof that the gate can run sudo on the Linux box the way the lane will."""
+    if sudo_pw:
+        rc, out = _ssh(host, _authenticated_sudo("sudo true && echo SUDO-OK"), secrets, 30,
+                       stdin_text=sudo_pw + "\n")
+    else:
+        rc, out = _ssh(host, "sudo -n true && echo SUDO-OK", secrets, 30)
+    return rc == 0 and out.strip().endswith("SUDO-OK")
+
+
+def _linux_lane(release_dir, package, sidecar, host, fm_pw, cfm_pw, secrets, sudo_pw="",
+                odata_before=None):
+    def _sudo_ssh(remote_cmd, secrets, timeout=120, stdin_text=None, tty=False):
+        if sudo_pw:
+            if tty:
+                # sudo flushes queued terminal input when it disables echo, so on an `ssh -tt` pty
+                # the password line is discarded and sudo waits forever (measured on u-test-private).
+                # Authenticate over plain stdin instead and give the command its OWN remote pty.
+                command = remote_cmd[len("sudo "):] if remote_cmd.startswith("sudo ") else None
+                if command is None:
+                    raise ValueError("a prompted sudo command must start with sudo")
+                remote_cmd = f"sudo script -qec {shlex.quote(command)} /dev/null"
+                tty = False
+            remote_cmd = _authenticated_sudo(remote_cmd)
+            stdin_text = sudo_pw + "\n" + (stdin_text or "")
+        return _ssh(host, remote_cmd, secrets, timeout, stdin_text=stdin_text, tty=tty)
+
     stage = "/tmp/cfm-gate"
     install_out = {"text": ""}
     inst = []
@@ -179,29 +282,28 @@ def _linux_lane(release_dir, package, sidecar, host, fm_pw, cfm_pw, secrets):
         "--fms-root \"/opt/FileMaker/FileMaker Server\" "
         "--patch-hosting-dir /opt/CORPUSfm-Hosted'"
     )
-    rc, out = _ssh(
-        host, install_cmd, secrets, timeout=1800, stdin_text=secret_input)
+    rc, out = _sudo_ssh(install_cmd, secrets, timeout=1800, stdin_text=secret_input)
     install_out["text"] = out
     inst.append(_result("packaged install exits success", rc == 0 and "installed successfully" in out,
                         "" if rc == 0 else f"exit {rc}"))
     # Verify the first admin by PROBING the named-user store (robust) rather than scraping install text.
-    rc, ue = _ssh(host, "sudo -u corpusfm env HOME=/opt/CORPUSfm PYTHONPATH=/opt/CORPUSfm/src "
+    rc, ue = _sudo_ssh("sudo -u corpusfm env HOME=/opt/CORPUSfm PYTHONPATH=/opt/CORPUSfm/src "
                         "/opt/CORPUSfm/venv/bin/python -c "
                         "'from corpusfm.app.web import users; print(\"YES\" if users.users_exist() else \"NO\")'", secrets, 60)
     inst.append(_result("first admin exists (users_exist)", "YES" in ue, ue))
 
     # Anonymous public source proof (inspect the deployed checkout as the service user)
-    rc, origin = _ssh(host, "sudo -u corpusfm env HOME=/opt/CORPUSfm git -C /opt/CORPUSfm/src "
+    rc, origin = _sudo_ssh("sudo -u corpusfm env HOME=/opt/CORPUSfm git -C /opt/CORPUSfm/src "
                             "-c safe.directory='*' remote get-url origin 2>/dev/null", secrets, 30)
     pat.append(_result("origin is plain HTTPS (no git@, no token-in-URL)",
                        origin.startswith("https://github.com/") and "x-access-token" not in origin and "git@" not in origin,
                        origin))
-    rc, sshc = _ssh(host, "sudo -u corpusfm env HOME=/opt/CORPUSfm git -C /opt/CORPUSfm/src "
+    rc, sshc = _sudo_ssh("sudo -u corpusfm env HOME=/opt/CORPUSfm git -C /opt/CORPUSfm/src "
                           "-c safe.directory='*' config --get core.sshCommand 2>/dev/null || echo none", secrets, 30)
     pat.append(_result("no core.sshCommand on the app checkout", "none" in sshc or not sshc.strip()))
-    rc, dk = _ssh(host, "sudo test -e /opt/CORPUSfm/.ssh/id_ed25519 && echo HASKEY || echo NOKEY", secrets, 30)
+    rc, dk = _sudo_ssh("sudo test -e /opt/CORPUSfm/.ssh/id_ed25519 && echo HASKEY || echo NOKEY", secrets, 30)
     pat.append(_result("no source deploy key on the box", "NOKEY" in dk))
-    rc, ls = _ssh(host, "sudo -u corpusfm env HOME=/opt/CORPUSfm git -C /opt/CORPUSfm/src "
+    rc, ls = _sudo_ssh("sudo -u corpusfm env HOME=/opt/CORPUSfm git -C /opt/CORPUSfm/src "
                         "-c safe.directory='*' ls-remote origin HEAD >/dev/null 2>&1 && echo OK || echo FAIL", secrets, 60)
     pat.append(_result("anonymous origin works headless (ls-remote origin)", "OK" in ls))
     pat.append(_result("no deploy-key banner in install output", "register this deploy key" not in out.lower()))
@@ -214,15 +316,13 @@ def _linux_lane(release_dir, package, sidecar, host, fm_pw, cfm_pw, secrets):
     rc, mcp = _ssh(host, 'curl -sk -o /dev/null -w "%{http_code}" -X POST -H "Content-Type: application/json" '
                          '-d "{}" https://localhost/corpusfm/mcp/', secrets, 30)
     health.append(_result("MCP POST fails closed -> 401", mcp.strip().endswith("401"), mcp))
-    rc, beq = _ssh(
-        host,
-        "sudo -u corpusfm env HOME=/opt/CORPUSfm PYTHONPATH=/opt/CORPUSfm/src "
+    rc, beq = _sudo_ssh("sudo -u corpusfm env HOME=/opt/CORPUSfm PYTHONPATH=/opt/CORPUSfm/src "
         "/opt/CORPUSfm/venv/bin/python -c 'from corpusfm.lifecycle import runtime_storage; "
         "print(type(runtime_storage.backend()).__name__)'",
         secrets, 60)
     health.append(_result("storage backend = FileMakerODataBackend",
                           rc == 0 and beq.strip().endswith("FileMakerODataBackend"), beq))
-    rc, ver = _ssh(host, "sudo -u corpusfm env HOME=/opt/CORPUSfm PYTHONPATH=/opt/CORPUSfm/src "
+    rc, ver = _sudo_ssh("sudo -u corpusfm env HOME=/opt/CORPUSfm PYTHONPATH=/opt/CORPUSfm/src "
                          "/opt/CORPUSfm/venv/bin/python -c 'import corpusfm; print(corpusfm.__version__)'", secrets, 60)
     health.append(_result("version stamp present (not 0.0)", ver.strip() not in ("", "0.0"), f"v{ver.strip()}"))
 
@@ -230,7 +330,7 @@ def _linux_lane(release_dir, package, sidecar, host, fm_pw, cfm_pw, secrets):
     # The current uninstaller deliberately accepts no credential flags. Allocate a TTY and answer
     # its transient credential prompts; the password travels on stdin, never argv or the report.
     answers = f"admin\n{fm_pw}\nadmin\n{fm_pw}\n"
-    rc, uout = _ssh(host, "sudo /opt/CORPUSfm/uninstall.sh --yes", secrets, timeout=900,
+    rc, uout = _sudo_ssh("sudo /opt/CORPUSfm/uninstall.sh --yes", secrets, timeout=900,
                      stdin_text=answers, tty=True)
     uninst.append(_result("installed uninstaller completes", rc == 0 and "CORPUSfm removed" in uout,
                           "" if rc == 0 else f"exit {rc}"))
@@ -245,8 +345,10 @@ def _linux_lane(release_dir, package, sidecar, host, fm_pw, cfm_pw, secrets):
         "done; echo NOSVC",
         secrets, 30)
     uninst.append(_result("services absent after uninstall", rc == 0 and "NOSVC" in svc, svc))
-    rc, fmi = _ssh(host, 'curl -sk -o /dev/null -w "%{http_code}" https://localhost/fmi/odata/v4/', secrets, 30)
-    uninst.append(_result("FMS /fmi/ healthy after uninstall -> 200", fmi.strip().endswith("200"), fmi))
+    odata_after = _linux_odata(host, secrets)
+    uninst.append(_result("FMS OData answers as before install", odata_before is not None
+                          and _odata_unchanged(odata_before, odata_after),
+                          _odata_detail(odata_before or {"code": "unrecorded", "realm": None}, odata_after)))
     rc, prox = _ssh(host, 'curl -sk -o /dev/null -w "%{http_code}" https://localhost/corpusfm/login', secrets, 30)
     uninst.append(_result("reverse proxy removed (/corpusfm -> 404)", prox.strip().endswith("404"), prox))
     _ssh(host, f"mv {stage} {stage}.completed.$$$$", secrets, 30)
@@ -266,7 +368,7 @@ def _win_clean(host, secrets) -> bool:
     return rc == 0 and out.strip().endswith("CLEAN")
 
 
-def _win_lane(release_dir, package, sidecar, host, fm_pw, cfm_pw, secrets):
+def _win_lane(release_dir, package, sidecar, host, fm_pw, cfm_pw, secrets, odata_before=None):
     stage = "C:\\Windows\\Temp\\cfm-gate"
     inst, pat, health, uninst = [], [], [], []
 
@@ -325,8 +427,10 @@ def _win_lane(release_dir, package, sidecar, host, fm_pw, cfm_pw, secrets):
     health.append(_result("proxied /corpusfm/login -> 200", "c=200" in login, login))
     mcp = cap('Write-Output ("c=" + (curl.exe -sk -o NUL -w "%{http_code}" -X POST -H "Content-Type: application/json" -d "{}" https://localhost/corpusfm/mcp/))')
     health.append(_result("MCP POST fails closed -> 401", "c=401" in mcp, mcp))
-    fmi = cap('Write-Output ("c=" + (curl.exe -sk -o NUL -w "%{http_code}" https://localhost/fmi/odata/v4/))')
-    health.append(_result("FMS /fmi/ healthy (coexistence) -> 200", "c=200" in fmi, fmi))
+    odata_during = _win_odata(host, secrets)
+    health.append(_result("FMS OData answers as before install (coexistence)", odata_before is not None
+                          and _odata_unchanged(odata_before, odata_during),
+                          _odata_detail(odata_before or {"code": "unrecorded", "realm": None}, odata_during)))
     ver = cap("$env:PYTHONPATH='C:\\Program Files\\CORPUSfm\\src'; Write-Output ('v=' + (& 'C:\\Program Files\\CORPUSfm\\python\\python.exe' -c 'import corpusfm;print(corpusfm.__version__)'))")
     health.append(_result("version stamp present (not 0.0)", "v=" in ver and "v=0.0" not in ver, ver))
 
@@ -358,8 +462,10 @@ def _win_lane(release_dir, package, sidecar, host, fm_pw, cfm_pw, secrets):
     uninst.append(_result("patch hosting root absent after uninstall", "hosted=False" in state))
     uninst.append(_result("service absent after uninstall", "svc=False" in state))
     uninst.append(_result("IIS app removed after uninstall", "app=False" in state))
-    fmi2 = cap('Write-Output ("c=" + (curl.exe -sk -o NUL -w "%{http_code}" https://localhost/fmi/odata/v4/))')
-    uninst.append(_result("FMS /fmi/ healthy after uninstall -> 200", "c=200" in fmi2, fmi2))
+    odata_after = _win_odata(host, secrets)
+    uninst.append(_result("FMS OData answers as before install", odata_before is not None
+                          and _odata_unchanged(odata_before, odata_after),
+                          _odata_detail(odata_before or {"code": "unrecorded", "realm": None}, odata_after)))
     _pssh(host, f'Move-Item "{stage}" ("{stage}.completed." + $PID); Write-Output done', secrets, 30)
 
     return {"install": inst, "pat": pat, "health": health, "uninstall": uninst}
@@ -400,7 +506,7 @@ def _package_identity(release_dir: Path, version: str, expected_commit: str):
 
 
 def run_live_gate(*, root, version, expected_commit, release_dir, linux_host, windows_host, report,
-                  secrets, fm_pw, cfm_pw,
+                  secrets, fm_pw, cfm_pw, linux_sudo_pw="",
                   sections, pat_checks, health_checks, cleanliness_checks) -> int:
     print(f"Installer release gate — LIVE (version {version})")
     print(f"  Linux: {linux_host} · Windows: {windows_host}\n")
@@ -420,20 +526,35 @@ def run_live_gate(*, root, version, expected_commit, release_dir, linux_host, wi
     if not _win_clean(windows_host, secrets):
         print(f"REFUSED: {windows_host} is not reachable or already has a CORPUSfm install — won't clobber it.")
         return 2
-    print("  Pre-flight: both boxes reachable + clean.\n")
+    if not _linux_sudo_ok(linux_host, secrets, linux_sudo_pw):
+        print(f"REFUSED: the gate cannot run sudo on {linux_host} (set CFM_GATE_LINUX_SUDO_PASS when its "
+              "policy requires a password). No box was touched.")
+        return 2
+    odata_before = {"linux": _linux_odata(linux_host, secrets), "windows": _win_odata(windows_host, secrets)}
+    for box, host in (("linux", linux_host), ("windows", windows_host)):
+        problem = _odata_baseline_problem(odata_before[box])
+        if problem:
+            print(f"REFUSED: {host} has no usable FileMaker OData baseline ({problem}). No box was touched.")
+            return 2
+    print("  Pre-flight: both boxes reachable + clean; Linux sudo authenticates.")
+    print("  FileMaker OData before install: " + " · ".join(
+        f"{box} {o['code']}" + (f" ({o['realm']})" if o["code"] == "401" else "")
+        for box, o in odata_before.items()) + "\n")
 
     overall = True
     overall = overall and bundle_ok
 
     try:
-        lin = _linux_lane(Path(release_dir), *linux_package, linux_host, fm_pw, cfm_pw, secrets)
+        lin = _linux_lane(Path(release_dir), *linux_package, linux_host, fm_pw, cfm_pw, secrets,
+                          sudo_pw=linux_sudo_pw, odata_before=odata_before["linux"])
     except Exception as exc:  # noqa: BLE001
         print("Linux lane raised:", secrets.redact(repr(exc)))
         lin = {"install": [_result("linux lane raised", False, secrets.redact(repr(exc)))],
                "pat": [], "health": [], "uninstall": [_result("uninstall not reached — CHECK BOX MANUALLY", False)]}
 
     try:
-        win = _win_lane(Path(release_dir), *windows_package, windows_host, fm_pw, cfm_pw, secrets)
+        win = _win_lane(Path(release_dir), *windows_package, windows_host, fm_pw, cfm_pw, secrets,
+                        odata_before=odata_before["windows"])
     except Exception as exc:  # noqa: BLE001
         print("Windows lane raised:", secrets.redact(repr(exc)))
         win = {"install": [_result("windows lane raised", False, secrets.redact(repr(exc)))],

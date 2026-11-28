@@ -221,6 +221,12 @@ Explorer, and Diff) show the artifact's own structure for you to read and verify
 makes the assistant a genuine collaborator on schema questions: "what calls this script", "what
 would break if I remove this field", "find every place we compute a discount".
 
+## Work through the assistant
+
+The assistant can also do your [Work](/docs/work) — checkouts, check-ins, saved Diffs and
+explanations — as you, under the same rules as the Work page. It needs a connection made with your own
+sign-in or token; an unauthenticated connection cannot use Work.
+
 ## Building changes over MCP
 
 On a co-located server, the MCP surface also lets a capable assistant **author and apply schema

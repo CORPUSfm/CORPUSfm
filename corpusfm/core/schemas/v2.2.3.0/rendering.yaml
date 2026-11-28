@@ -57,11 +57,16 @@ script_steps:
   147:
     name: "Set Field By Name"
     template: "Set Field By Name [ {field_name} ; {value} ]"
+    # Packet 1478-04. Measured shape (every export, 2.2.3.0 pair through 26.1.1):
+    # [Boolean "Specify target field", Calculation (target), Calculation (value)]. ElementTree applies
+    # `[n]` to ALL <Parameter> siblings, not to the type-filtered set, so `[@type='Calculation'][1]`
+    # matched nothing (sibling 1 is the Boolean) and `[2]` matched the target. find() returns the first
+    # Calculation in document order; the value is sibling 3.
     params:
       field_name:
-        xpath: "./ParameterValues/Parameter[@type='Calculation'][1]/Calculation/Calculation/Text"
+        xpath: "./ParameterValues/Parameter[@type='Calculation']/Calculation/Calculation/Text"
       value:
-        xpath: "./ParameterValues/Parameter[@type='Calculation'][2]/Calculation/Calculation/Text"
+        xpath: "./ParameterValues/Parameter[3][@type='Calculation']/Calculation/Calculation/Text"
 
   77:
     name: "Insert Calculated Result"

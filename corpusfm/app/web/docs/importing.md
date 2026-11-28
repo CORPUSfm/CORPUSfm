@@ -56,10 +56,21 @@ Catalog** — an artifact appears there only once it's fully analyzed.
 
 CORPUSfm requires **FileMaker 21 or newer**. Earlier versions don't emit the analysis detail
 CORPUSfm depends on, and their internal reference values are volatile enough to produce false
-differences between otherwise-identical schemas. FileMaker 2026 is first-class.
+differences between otherwise-identical schemas. FileMaker 2026 is first-class, validated through
+FileMaker Pro 26.1.1.
 
 A file that lacks the analysis section is rejected at import with the reason and the fix, so you
 never end up with a half-analyzed artifact.
+
+## Newer FileMaker versions
+
+A schema XML from a FileMaker version newer than this CORPUSfm has been validated against is still
+imported, using the newest mapping CORPUSfm has. It is labelled **not fully validated**: the
+artifact's **Health** tab (and the Explorer's About panel) shows the schema it came from and the
+mapping used, and a file with no gap issues is not reported as simply "Clean". Content FileMaker
+added in that version may be missing from rendered text, search and references; the source XML is
+unchanged. Malformed XML, an unrecognised format, or a file with no readable structure is still
+rejected.
 
 ## About add-ons
 

@@ -82,6 +82,18 @@ def _is_loopback_redirect(uri: str) -> bool:
     return True
 
 
+def _registered_redirect(uri):
+    """The redirect URI in the form ``/authorize`` and ``/token`` will compare it against.
+
+    MCP 2 keeps a registered URI's empty path (``http://127.0.0.1:1234``), but its authorize and token
+    handlers still parse the presented URI with pydantic's default normalization
+    (``http://127.0.0.1:1234/``), so every path-less loopback registration would be refused at
+    ``/authorize`` (measured on fastmcp 4.2.5 / mcp 2.3.0). Registering the normalized form is exactly
+    what MCP 1 stored, so existing records and clients keep matching. A URI with a path is unchanged."""
+    from pydantic import AnyUrl, TypeAdapter
+    return TypeAdapter(AnyUrl).validate_python(str(uri))
+
+
 # ── the RFC 8707 resource indicator submitted on THIS token request ───────────
 # None means "not submitted" (the indicator is optional, and `authorize` already bound the grant to this
 # server's resource). A string is what the client explicitly asked for, and an explicit mismatch is
@@ -391,7 +403,7 @@ class CfmOAuthProvider(OAuthProvider):
                 error="invalid_redirect_uri",
                 error_description="redirect_uri must be an exact loopback URI "
                                   "(127.0.0.1, [::1], or localhost)")
-        client_info.redirect_uris = loopback
+        client_info.redirect_uris = [_registered_redirect(u) for u in loopback]
         client_info.token_endpoint_auth_method = "none"
         # Registered SCOPE (packet 1325, Cursor gate 2026-08-23). The framework refuses any /authorize
         # scope the client did not DECLARE at registration, and a client that registers with no `scope`

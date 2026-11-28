@@ -1,0 +1,930 @@
+{% extends "base.html" %}
+{% block title %}Work — CORPUSfm{% endblock %}
+
+{# ── Work (packets 1423, 1470) — artifact-based checkouts and their check-in waypoints.
+   One template, five views: the list/search ("list"), starting a checkout from an Artifacts
+   selection ("new"), one checkout's history ("detail"), preparing a check-in ("checkin") and one
+   waypoint's recorded comparisons and explanations ("waypoint"). Every change is the owner's, on an
+   Open checkout; the server enforces both. Source availability is computed by the server on every read. #}
+
+{% block content %}
+{% from "_help.html" import doc_help %}
+<div x-data="workPage()">
+
+  {# ═══════════════════════════════ LIST / SEARCH ═══════════════════════════════ #}
+  <template x-if="view === 'list'">
+    <div>
+      <div class="cfm-page-hdr">
+        <div>
+          <h1>Work</h1>
+        </div>
+        <div class="cfm-hdr-actions">
+          {{ doc_help('work', 'About Work') }}
+          <a class="cfm-btn cfm-btn--sm" href="{{ url_prefix }}/artifacts" title="Select artifacts, then choose Check out">New checkout</a>
+        </div>
+      </div>
+
+      <div class="cfm-filterbar">
+        <input type="search" class="cfm-input" style="max-width:340px;flex:1 1 220px" placeholder="Search files, scope, goals, changed objects, explanations"
+               x-model="q" @input.debounce.350ms="page = 1; loadList()" aria-label="Search work">
+        <button type="button" class="cfm-switch" :class="mine ? 'cfm-switch--on' : ''" role="switch" :aria-checked="mine ? 'true' : 'false'"
+                @click="mine = !mine; page = 1; loadList()">
+          <span class="cfm-switch-track"></span><span>My work only</span>
+        </button>
+        <span class="cfm-spacer"></span>
+        <span class="cfm-muted" x-show="total > 0" x-text="total + (q ? ' match' + (total === 1 ? '' : 'es') : ' checkout' + (total === 1 ? '' : 's')) + (q ? '' : ' · Open first')"></span>
+      </div>
+
+      <div x-show="listError" class="cfm-inline-error" x-text="listError"></div>
+      <template x-if="!loading && items.length === 0 && !listError">
+        <p class="cfm-list-empty" x-text="q ? 'Nothing matches that search.' : (mine ? 'You have no checkouts. Turn off “My work only” to see everyone’s.' : 'No checkouts yet. Start one from a selection on the Artifacts page.')"></p>
+      </template>
+
+      <div class="cfm-work-list cfm-mt-8" role="list" x-show="items.length > 0">
+        <div class="cfm-work-row cfm-work-row--head" aria-hidden="true">
+          <span>File / checkout</span><span>Owner</span><span>Status</span><span title="Source artifacts">Src</span><span>Last updated</span>
+        </div>
+        <template x-for="(it, i) in items" :key="(it.kind || '') + (it.id || it.explanation_id || it.diff_id || i)">
+          <a class="cfm-work-row" role="listitem" :href="hitHref(it)">
+            <span class="cfm-work-c-title" style="min-width:0">
+              <span class="cfm-work-title" style="display:block" x-text="it.title"></span>
+              <span class="cfm-work-sub" style="display:block" x-text="rowSub(it)"></span>
+            </span>
+            <span class="cfm-work-cell cfm-work-c-owner" x-text="(it.owner === me ? 'You' : (it.owner_label || it.owner || ''))"></span>
+            <span class="cfm-work-c-status"><span class="cfm-badge" :class="it.status === 'open' ? 'cfm-badge--ok' : 'cfm-badge--muted'" x-text="statusText(it.status)"></span></span>
+            <span class="cfm-work-c-src" x-html="it.source_state ? srcIcon(it.source_state) : ''"></span>
+            <span class="cfm-work-cell cfm-muted cfm-work-c-time"><time x-cfm-time="it.updated_at"></time></span>
+          </a>
+        </template>
+      </div>
+      <div x-show="total > perPage" class="cfm-filterbar cfm-filterbar--center cfm-mt-8">
+        <button type="button" class="cfm-btn cfm-btn--sm" :disabled="!!(page <= 1)" @click="page--; loadList()">Previous</button>
+        <span class="cfm-muted" x-text="'Page ' + page + ' of ' + Math.max(1, Math.ceil(total / perPage))"></span>
+        <button type="button" class="cfm-btn cfm-btn--sm" :disabled="!!(page * perPage >= total)" @click="page++; loadList()">Next</button>
+      </div>
+    </div>
+  </template>
+
+  {# ═══════════════════════════════ NEW CHECKOUT ═══════════════════════════════ #}
+  <template x-if="view === 'new'">
+    <div>
+      <a class="cfm-work-back" href="{{ url_prefix }}/work">← All work</a>
+      <div class="cfm-page-hdr">
+        <h1>New checkout</h1>
+        <div class="cfm-hdr-actions">{{ doc_help('work#starting-a-checkout', 'About starting a checkout') }}</div>
+      </div>
+      <div x-show="newError" class="cfm-inline-error" x-text="newError"></div>
+      <div class="cfm-panel" x-show="preview">
+        <div class="cfm-section-h">Tracks — fixed for the life of this checkout</div>
+        <p class="cfm-muted" style="font-size:12px">These artifacts are waypoint 0, the opening baseline. The first Diff is saved at the first check-in.</p>
+        <template x-for="a in (preview ? preview.artifacts : [])" :key="a.uuid">
+          <div class="cfm-member-row">
+            <span class="cfm-member-name" x-text="shortName(a)"></span>
+            <span class="cfm-muted" style="font-size:12px">captured <time x-cfm-time="a.timestamp"></time></span>
+            <span class="cfm-badge cfm-badge--muted" x-show="a.origin" x-text="a.origin"></span>
+          </div>
+        </template>
+        <template x-for="n in (preview ? preview.notices : [])" :key="n">
+          <p class="cfm-field-hint cfm-mt-6" x-text="n"></p>
+        </template>
+        <label class="cfm-field-label cfm-mt-14" for="new-scope">Scope</label>
+        <textarea id="new-scope" class="cfm-textarea" rows="5" x-model="newScope"></textarea>
+        <label class="cfm-field-label cfm-mt-14" for="new-goals">Goal</label>
+        <textarea id="new-goals" class="cfm-textarea" rows="4" x-model="newGoals"></textarea>
+        <div class="cfm-filterbar cfm-mt-14">
+          <span class="cfm-spacer"></span>
+          <a class="cfm-btn cfm-btn--sm" href="{{ url_prefix }}/artifacts">Cancel</a>
+          <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--primary" :disabled="!!busy" @click="createCheckout()">Check out</button>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  {# ═══════════════════════════ CHECKOUT (shared header) ═══════════════════════════ #}
+  <template x-if="view !== 'list' && view !== 'new'">
+    <div>
+      <div x-show="detailError" class="cfm-inline-error" x-text="detailError"></div>
+      <template x-if="d">
+        <div>
+          <a class="cfm-work-back" :href="view === 'detail' ? '{{ url_prefix }}/work' : coHref()"
+             x-text="view === 'detail' ? '← All work' : '← ' + d.checkout.title"></a>
+
+          {# ── A deletion that did not finish: nothing else is offered until it is finished. ── #}
+          <template x-if="d.deleting">
+            <div class="cfm-work-alert" role="alert">
+              <span>This checkout is being deleted, but removing its saved records did not finish.</span>
+              <span class="cfm-spacer"></span>
+              <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--danger" x-show="d.is_owner" :disabled="!!busy" @click="deleteCheckout(true)">Finish deleting</button>
+            </div>
+          </template>
+          <template x-if="!d.deleting && d.unfinished_deletion">
+            <div class="cfm-work-alert" role="alert">
+              <span x-text="'Deleting waypoint' + (d.unfinished_deletion.count === 1 ? ' ' + d.unfinished_deletion.from_sequence : 's ' + d.unfinished_deletion.from_sequence + '–' + d.unfinished_deletion.to_sequence) + ' did not finish. They are already out of the history; finish deleting them before checking in.'"></span>
+              <span class="cfm-spacer"></span>
+              <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--danger" x-show="d.is_owner" :disabled="!!busy" @click="finishWaypointDeletion()">Finish deleting</button>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+  </template>
+
+  {# ═══════════════════════════════ CHECKOUT HISTORY ═══════════════════════════════ #}
+  <template x-if="view === 'detail' && d && !d.deleting">
+    <div>
+      <div class="cfm-page-hdr" style="align-items:flex-start">
+        <div style="min-width:0">
+          <div class="cfm-work-eyebrow">Checkout</div>
+          <h1 x-text="d.checkout.title"></h1>
+          <div class="cfm-work-meta cfm-mt-6">
+            <span class="cfm-badge" :class="d.checkout.status === 'open' ? 'cfm-badge--ok' : 'cfm-badge--muted'" x-text="statusText(d.checkout.status)"></span>
+            <span x-text="'Owner: ' + (d.is_owner ? 'you' : (d.checkout.owner_label || d.checkout.owner))"></span>
+            <span>Updated <time x-cfm-time="d.checkout.updated_at"></time></span>
+          </div>
+        </div>
+        <div class="cfm-hdr-actions" style="flex-wrap:wrap;justify-content:flex-end">
+          <template x-if="d.source.blocked_reason">
+            <span class="cfm-work-blocked" role="status" :title="d.source.blocked_reason">
+              <span x-html="srcIcon('missing_latest')"></span><span>Check-in blocked · latest artifact missing</span>
+            </span>
+          </template>
+          <template x-if="d.can_change && !d.pending && !d.source.blocked_reason">
+            <a class="cfm-btn cfm-btn--sm cfm-btn--primary" :href="coHref() + '/checkin'">Check in</a>
+          </template>
+          <template x-if="d.is_owner && !d.unfinished_deletion">
+            <button type="button" class="cfm-btn cfm-btn--sm" :disabled="!!busy"
+                    @click="setStatus(d.checkout.status === 'open' ? 'closed' : 'open')"
+                    x-text="d.checkout.status === 'open' ? 'Close checkout' : 'Reopen'"></button>
+          </template>
+          <template x-if="d.can_change && !d.pending">
+            <button type="button" class="cfm-iconbtn" aria-label="Delete this checkout" title="Delete this checkout" @click="askDeleteCheckout()">
+              <svg class="cfm-i" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10"/></svg>
+            </button>
+          </template>
+          {{ doc_help('work', 'About Work') }}
+        </div>
+      </div>
+      <p class="cfm-muted" x-show="d.checkout.status !== 'open'" style="font-size:13px">Closed — read-only history. Reopen to check in, edit, or delete.</p>
+
+      {# ── Pending check-in (lifecycle unchanged: wait for Jobs, compare, retry or cancel) ── #}
+      <template x-if="d.pending">
+        <div class="cfm-panel">
+          <div class="cfm-panel-h" x-text="'Check-in ' + ({pending: 'waiting for artifacts', comparing: 'recording Diffs', failed: 'failed'}[d.pending.status] || d.pending.status)"></div>
+          <p class="cfm-inline-error" x-show="d.pending.error" x-text="d.pending.error"></p>
+          <template x-for="t in d.pending.tracks" :key="t.track_id">
+            <div class="cfm-member-row">
+              <span class="cfm-member-name" x-text="trackHeading(t.track_id, true)"></span>
+              <span class="cfm-badge" :class="{ready: 'cfm-badge--ok', waiting: 'cfm-badge--idle', failed: 'cfm-badge--broken'}[t.state]" x-text="t.state"></span>
+              <span class="cfm-muted" style="font-size:12px" x-text="modeLabel(t) + (t.detail ? ' — ' + t.detail : '')"></span>
+            </div>
+          </template>
+          <template x-for="m in (d.pending.missing || [])" :key="m">
+            <p class="cfm-inline-error" x-text="m"></p>
+          </template>
+          <div class="cfm-filterbar cfm-mt-6" x-show="d.is_owner">
+            <span class="cfm-spacer"></span>
+            <button type="button" class="cfm-btn cfm-btn--sm" x-show="d.pending.status === 'failed' || (d.pending.status === 'comparing' && !d.pending.running)"
+                    :disabled="!!busy" @click="advance()">Retry comparison</button>
+            <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--danger" :disabled="!!busy" @click="cancelCheckin()"
+                    title="Discard this check-in. Jobs it started keep running and their artifacts stay.">Cancel check-in</button>
+          </div>
+        </div>
+      </template>
+
+      <div class="cfm-work-grid">
+        <div style="min-width:0">
+          {# ── Scope and Goal: bounded, scrollable reading panels ── #}
+          <div class="cfm-panel">
+            <div class="cfm-filterbar cfm-filterbar--tight">
+              <div class="cfm-panel-h" style="margin:0">Scope and goal</div>
+              <span class="cfm-spacer"></span>
+              <button type="button" class="cfm-btn cfm-btn--sm" x-show="d.can_change && !editingScope"
+                      @click="editingScope = true; scopeDraft = d.checkout.scope; goalsDraft = d.checkout.goals">Edit</button>
+            </div>
+            <template x-if="!editingScope">
+              <div>
+                <div class="cfm-field-label cfm-mt-8">Scope</div>
+                <div class="cfm-work-text" :class="!d.checkout.scope && 'cfm-work-text--empty'" tabindex="0" aria-label="Scope (scroll to read more)"
+                     x-text="d.checkout.scope || 'No scope written.'"></div>
+                <div class="cfm-field-label cfm-mt-12">Goal</div>
+                <div class="cfm-work-text" :class="!d.checkout.goals && 'cfm-work-text--empty'" tabindex="0" aria-label="Goal (scroll to read more)"
+                     x-text="d.checkout.goals || 'No goal written.'"></div>
+              </div>
+            </template>
+            <template x-if="editingScope">
+              <div>
+                <label class="cfm-field-label cfm-mt-8" for="ed-scope">Scope</label>
+                <textarea id="ed-scope" class="cfm-textarea" rows="8" x-model="scopeDraft"></textarea>
+                <label class="cfm-field-label cfm-mt-8" for="ed-goals">Goal</label>
+                <textarea id="ed-goals" class="cfm-textarea" rows="6" x-model="goalsDraft"></textarea>
+                <div class="cfm-filterbar cfm-mt-6">
+                  <span class="cfm-spacer"></span>
+                  <button type="button" class="cfm-btn cfm-btn--sm" @click="editingScope = false">Cancel</button>
+                  <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--primary" :disabled="!!busy" @click="saveScope()">Save</button>
+                </div>
+              </div>
+            </template>
+          </div>
+
+          {# ── Timeline: newest first, waypoint 0 (the opening baseline) last ── #}
+          <div class="cfm-section-h">Waypoints</div>
+          <div class="cfm-work-timeline" role="list">
+            <template x-for="w in waypointsDesc()" :key="w.id">
+              <a class="cfm-work-wp" role="listitem" :href="coHref() + '/waypoints/' + w.id" :aria-label="'Open waypoint ' + w.sequence + ' — ' + srcText(w.source.state)">
+                <span class="cfm-work-wp-num" x-text="pad(w.sequence)"></span>
+                <span x-html="srcIcon(w.source.state)"></span>
+                <span style="min-width:0">
+                  <span class="cfm-work-title" style="display:block" x-text="wpTitle(w)"></span>
+                  <span class="cfm-work-sub" style="display:block" x-text="wpSummary(w)"></span>
+                </span>
+                <span class="cfm-work-wp-date"><time x-cfm-time="w.completed_at"></time></span>
+              </a>
+            </template>
+            <div class="cfm-work-wp" role="listitem">
+              <span class="cfm-work-wp-num">00</span>
+              <span x-html="srcIcon(d.baseline.source.state)"></span>
+              <span style="min-width:0">
+                <span class="cfm-work-title" style="display:block">Opening baseline</span>
+                <span class="cfm-work-sub" style="display:block" x-text="d.baseline.artifacts.length + ' opening artifact' + (d.baseline.artifacts.length === 1 ? '' : 's') + ' · no Diff'"></span>
+              </span>
+              <span class="cfm-work-wp-date"><time x-cfm-time="d.baseline.created_at"></time></span>
+            </div>
+          </div>
+        </div>
+
+        {# ── Tracks and their current artifact ── #}
+        <div class="cfm-panel" style="min-width:0">
+          <div class="cfm-panel-h">Artifact tracks</div>
+          <template x-for="t in d.track_states" :key="t.track_id">
+            <div class="cfm-work-track">
+              <div class="cfm-work-title" x-text="trackHeading(t.track_id, false)"></div>
+              <div class="cfm-work-srcline cfm-mt-6">
+                <span x-html="srcIcon(availState(t.available, true))"></span>
+                <span class="cfm-muted" style="font-size:12px">Current artifact, captured <time x-cfm-time="t.current.timestamp"></time></span>
+              </div>
+              <div class="cfm-muted" style="font-size:12px" x-show="t.available === false">No longer in the catalog.</div>
+              <div class="cfm-muted cfm-mt-6" style="font-size:12px" x-text="t.default_job ? 'Job: ' + t.default_job.name : 'No associated Job'"></div>
+              <p class="cfm-field-hint" x-show="t.notice" x-text="t.notice"></p>
+            </div>
+          </template>
+        </div>
+      </div>
+    </div>
+  </template>
+
+  {# ═══════════════════════════════ CHECK IN ═══════════════════════════════ #}
+  <template x-if="view === 'checkin' && d && !d.deleting">
+    <div>
+      <div class="cfm-page-hdr">
+        <div>
+          <div class="cfm-work-eyebrow">New waypoint</div>
+          <h1>Check in</h1>
+        </div>
+        <div class="cfm-hdr-actions">{{ doc_help('work#preparing-a-check-in', 'About check-ins') }}</div>
+      </div>
+      <template x-if="!d.is_owner">
+        <div class="cfm-work-alert cfm-work-alert--warn" role="status">Only the checkout's owner can check in.</div>
+      </template>
+      <template x-if="d.is_owner && d.checkout.status !== 'open'">
+        <div class="cfm-work-alert cfm-work-alert--warn" role="status">This checkout is Closed. Reopen it to check in.</div>
+      </template>
+      <template x-if="d.is_owner && d.pending">
+        <div class="cfm-work-alert cfm-work-alert--warn" role="status">
+          <span>A check-in is already in progress.</span><a :href="coHref()">See its progress</a>
+        </div>
+      </template>
+      <template x-if="d.is_owner && d.source.blocked_reason">
+        <div class="cfm-work-alert" role="alert" x-text="d.source.blocked_reason"></div>
+      </template>
+      <template x-if="d.can_change && !d.pending && !d.source.blocked_reason">
+        <div>
+          <p class="cfm-muted" style="font-size:13px">Account for every track. Each is compared with its own artifact at the previous waypoint; the comparisons are saved together as one new waypoint.</p>
+          <template x-for="t in d.track_states" :key="t.track_id">
+            <fieldset class="cfm-panel" style="min-width:0">
+              <legend class="cfm-work-title" style="padding:0 4px;white-space:normal" x-text="trackHeading(t.track_id, false)"></legend>
+              <div class="cfm-work-pair cfm-muted" style="font-size:12px">
+                <span x-html="srcIcon(availState(t.available, true))"></span>
+                <span>Previous: captured <time x-cfm-time="t.current.timestamp"></time></span>
+              </div>
+              <label class="cfm-work-choice" :class="{'cfm-work-choice--on': choice(t).mode === 'job', 'cfm-work-choice--off': !t.default_job || !d.can_run_jobs}">
+                <input type="radio" :name="'mode-' + t.track_id" value="job" :checked="choice(t).mode === 'job'"
+                       :disabled="!!(!t.default_job || !d.can_run_jobs)" @change="setChoice(t, {mode: 'job'})">
+                <span>
+                  <strong>Run its Job</strong>
+                  <span class="cfm-muted" style="display:block;font-size:12px"
+                        x-text="!t.default_job ? 'No existing Job is associated with this track.' : (!d.can_run_jobs ? 'Running a Job requires the Automation permission.' : 'Capture a fresh artifact with ' + t.default_job.name + '.')"></span>
+                  <span class="cfm-field-hint" style="display:block" x-show="choice(t).mode === 'job' && t.notice" x-text="t.notice"></span>
+                </span>
+              </label>
+              <label class="cfm-work-choice" :class="{'cfm-work-choice--on': choice(t).mode === 'artifact'}">
+                <input type="radio" :name="'mode-' + t.track_id" value="artifact" :checked="choice(t).mode === 'artifact'" @change="pickArtifact(t)">
+                <span>
+                  <strong>Choose a stored artifact</strong>
+                  <span class="cfm-muted" style="display:block;font-size:12px" x-text="choice(t).mode === 'artifact' && choice(t).label ? 'Chosen: ' + choice(t).label : 'Pick any stored schema artifact; a different file name or file identity is allowed.'"></span>
+                  <button type="button" class="cfm-btn cfm-btn--sm cfm-mt-6" x-show="choice(t).mode === 'artifact'" @click.prevent="pickArtifact(t)">Choose another…</button>
+                </span>
+              </label>
+              <label class="cfm-work-choice" :class="{'cfm-work-choice--on': choice(t).mode === 'carry'}">
+                <input type="radio" :name="'mode-' + t.track_id" value="carry" :checked="choice(t).mode === 'carry'" @change="setChoice(t, {mode: 'carry'})">
+                <span><strong>Carry forward unchanged</strong>
+                  <span class="cfm-muted" style="display:block;font-size:12px">No change on this track.</span></span>
+              </label>
+            </fieldset>
+          </template>
+          <div x-show="checkinError" class="cfm-inline-error" x-text="checkinError"></div>
+          <div class="cfm-filterbar">
+            <span class="cfm-spacer"></span>
+            <a class="cfm-btn cfm-btn--sm" :href="coHref()">Cancel</a>
+            <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--primary" :disabled="!!(busy || !allChosen())" @click="startCheckin()">Start check-in</button>
+          </div>
+        </div>
+      </template>
+    </div>
+  </template>
+
+  {# ═══════════════════════════════ WAYPOINT ═══════════════════════════════ #}
+  <template x-if="view === 'waypoint' && d && !d.deleting">
+    <div>
+      <template x-if="!wp">
+        <p class="cfm-list-empty">This waypoint is not part of the checkout's history (it may have been deleted).</p>
+      </template>
+      <template x-if="wp">
+        <div>
+          <div class="cfm-page-hdr" style="align-items:flex-start">
+            <div style="min-width:0">
+              <div class="cfm-work-eyebrow">Saved waypoint</div>
+              <h1 x-text="'Waypoint ' + pad(wp.sequence)"></h1>
+              <div class="cfm-work-meta cfm-mt-6">
+                <span x-text="wp.diffs.length + ' artifact track' + (wp.diffs.length === 1 ? '' : 's')"></span>
+                <span><time x-cfm-time="wp.completed_at"></time></span>
+                <span class="cfm-work-pair"><span x-html="srcIcon(wp.source.state)"></span><span class="cfm-src-text" x-text="srcText(wp.source.state)"></span></span>
+              </div>
+            </div>
+            <div class="cfm-hdr-actions">
+              <template x-if="d.can_change && !d.pending">
+                <button type="button" class="cfm-iconbtn" :aria-label="deleteLabel()" :title="deleteLabel()" @click="askDeleteWaypoint()">
+                  <svg class="cfm-i" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10"/></svg>
+                </button>
+              </template>
+              {{ doc_help('work#waypoints-and-recorded-diffs', 'About waypoints') }}
+            </div>
+          </div>
+          <template x-if="wp.source.missing.length">
+            <div class="cfm-work-alert" :class="wp.source.state === 'missing_latest' ? '' : 'cfm-work-alert--warn'" role="status">
+              <span x-text="'Source missing: ' + wp.source.missing.map(r => refText(r)).join('; ') + '. The saved Diff and explanations remain' + (d.can_change ? ' and can still be edited.' : '.')"></span>
+            </div>
+          </template>
+          <p class="cfm-muted" x-show="d.checkout.status !== 'open'" style="font-size:13px">Closed — read-only. Reopen the checkout to change explanations.</p>
+
+          {# ── Recorded comparisons: each track's saved Diff, read in full through Open saved Diff ── #}
+          <div class="cfm-section-h">Recorded comparisons</div>
+          <template x-for="df in wp.diffs" :key="df.id">
+            <div class="cfm-panel cfm-mt-8" :id="'diff-' + df.id">
+              <div class="cfm-filterbar cfm-filterbar--tight">
+                <strong x-text="trackHeading(df.track_id, false)"></strong>
+                <span class="cfm-badge cfm-badge--muted" x-text="df.carried ? 'carried forward' : diffCount(df)"></span>
+                <span class="cfm-spacer"></span>
+                <a class="cfm-btn cfm-btn--sm" x-show="!df.carried" target="_blank" rel="noopener"
+                   :href="'{{ url_prefix }}/api/work/checkouts/' + d.checkout.id + '/diffs/' + df.id + '/view'">Open saved Diff</a>
+              </div>
+              <div class="cfm-work-pair cfm-mt-6">
+                <span x-html="srcIcon(df.a_state)"></span>
+                <span x-text="refText(df.a)"></span>
+                <span class="cfm-muted" aria-hidden="true">→</span>
+                <span x-html="srcIcon(df.b_state)"></span>
+                <span x-text="df.carried ? 'unchanged' : refText(df.b)"></span>
+              </div>
+            </div>
+          </template>
+
+          {# ── Explanations: the owner's account of the changes, never proof of authorship ── #}
+          <div class="cfm-filterbar cfm-filterbar--tight cfm-mt-14">
+            <div class="cfm-section-h" style="margin:0" x-text="'Explanations (' + wp.explanations.length + ')'"></div>
+            <span class="cfm-spacer"></span>
+            <template x-if="d.can_change && explainable().length">
+              <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--primary" :disabled="!!busy" @click="openAdd()">Add explanation</button>
+            </template>
+          </div>
+          <template x-if="wp.explanations.length === 0">
+            <p class="cfm-list-empty" x-text="d.can_change && explainable().length ? 'No explanations yet. Choose Add explanation to explain changed objects.' : 'No explanations.'"></p>
+          </template>
+          <template x-for="e in wp.explanations" :key="e.id">
+            <div class="cfm-panel cfm-mt-8" :id="'ex-' + e.id">
+              <div class="cfm-filterbar cfm-filterbar--tight">
+                <strong x-text="trackLabel(e.track_id)"></strong>
+                <span class="cfm-muted" style="font-size:12px;min-width:0;overflow-wrap:anywhere" x-text="e.object_names.join(', ')"></span>
+                <span class="cfm-spacer"></span>
+                <template x-if="d.can_change">
+                  <span class="cfm-confirm">
+                    <button type="button" class="cfm-btn cfm-btn--sm" :disabled="!!busy" @click="openEdit(e)">Edit</button>
+                    <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--danger" :id="'ex-del-' + e.id" :disabled="!!busy" @click="askDeleteExplanation(e)">Delete</button>
+                  </span>
+                </template>
+              </div>
+              <div class="cfm-mt-6" style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px" x-text="e.text"></div>
+            </div>
+          </template>
+        </div>
+      </template>
+    </div>
+  </template>
+
+  {# ── Add / Edit explanation: one dialog, the saved Diff's complete object list and the text.
+     No backdrop dismissal — a stray click must not discard a draft; Escape, Cancel and ✕ close it
+     without saving, and a save in flight holds it open. Selected keys live in ex.picked whether or not
+     the current filter shows them. #}
+  <div class="cfm-overlay" x-show="ex" x-cloak @keydown.escape.window="if (ex) closeEx()"
+       x-effect="ex ? $nextTick(() => { _exTrap = window.cfmFocusTrap($refs.exDlg) }) : (_exTrap && _exTrap())">
+    <div class="cfm-dialog cfm-dialog--wide" x-ref="exDlg" role="dialog" aria-modal="true" aria-labelledby="work-ex-title">
+      <template x-if="ex">
+        <div class="cfm-dialog-contents" style="display:flex;flex-direction:column;min-height:0">
+          <div class="cfm-dialog-hdr">
+            <span class="cfm-dialog-title" id="work-ex-title" x-text="ex.mode === 'edit' ? 'Edit explanation' : 'Add explanation'"></span>
+            {{ doc_help('work#explanations', 'About explanations') }}
+            <button type="button" class="cfm-iconbtn" @click="closeEx()" :disabled="!!ex.saving" aria-label="Close" title="Close">✕</button>
+          </div>
+          <div class="cfm-dialog-body">
+            <template x-if="ex.mode === 'add' && explainable().length > 1">
+              <div role="radiogroup" aria-label="Recorded Diff">
+                <div class="cfm-field-label">Recorded Diff</div>
+                <template x-for="df in explainable()" :key="df.id">
+                  <label class="cfm-work-choice" :class="{'cfm-work-choice--on': ex.diffId === df.id}">
+                    <input type="radio" name="ex-diff" :value="df.id" :checked="ex.diffId === df.id" :disabled="!!ex.saving" @change="chooseDiff(df.id)">
+                    <span>
+                      <strong x-text="trackHeading(df.track_id, false)"></strong>
+                      <span class="cfm-muted" style="display:block;font-size:12px" x-text="diffCount(df)"></span>
+                    </span>
+                  </label>
+                </template>
+                <p class="cfm-field-hint" x-show="ex.picked.length > 0" x-text="'Choosing another Diff clears the ' + ex.picked.length + ' selected object' + (ex.picked.length === 1 ? '' : 's') + '.'"></p>
+              </div>
+            </template>
+            <template x-if="ex.mode === 'edit' || explainable().length === 1">
+              <div class="cfm-work-pair" x-show="exDiff()">
+                <strong x-text="exDiff() ? trackHeading(exDiff().track_id, false) : ''"></strong>
+                <span class="cfm-muted" style="font-size:12px" x-text="exDiff() ? diffCount(exDiff()) : ''"></span>
+              </div>
+            </template>
+
+            <template x-if="ex.diffId">
+              <div class="cfm-mt-12">
+                <div class="cfm-filterbar cfm-filterbar--tight">
+                  <div class="cfm-seg" role="group" aria-label="Alignment">
+                    <template x-for="m in ['id', 'name']" :key="m">
+                      <button type="button" class="cfm-seg-btn" :class="ex.objMode === m && !ex.selectedOnly && 'cfm-seg-btn--on'" :aria-pressed="ex.objMode === m && !ex.selectedOnly ? 'true' : 'false'"
+                              @click="ex.objMode = m; ex.selectedOnly = false" x-text="m === 'id' ? 'By ID' : 'By Name'"></button>
+                    </template>
+                  </div>
+                  <button type="button" class="cfm-switch" :class="ex.showUnaligned ? 'cfm-switch--on' : ''" role="switch" :aria-checked="ex.showUnaligned ? 'true' : 'false'"
+                          :disabled="!!ex.selectedOnly" @click="ex.showUnaligned = !ex.showUnaligned">
+                    <span class="cfm-switch-track"></span><span x-text="'Include not-aligned entries (' + unalignedCount() + ')'"></span>
+                  </button>
+                  <button type="button" class="cfm-switch" :class="ex.selectedOnly ? 'cfm-switch--on' : ''" role="switch" :aria-checked="ex.selectedOnly ? 'true' : 'false'"
+                          data-ex-selected-only @click="ex.selectedOnly = !ex.selectedOnly">
+                    <span class="cfm-switch-track"></span><span x-text="'Selected only (' + ex.picked.length + ')'"></span>
+                  </button>
+                </div>
+                <p class="cfm-muted cfm-mt-6" style="font-size:12px" data-ex-count
+                   x-text="ex.picked.length + ' selected' + (hiddenPicked() ? ' · ' + hiddenPicked() + ' not shown in this view' : '')"></p>
+                <div x-show="ex.loadError" class="cfm-inline-error">
+                  <span x-text="ex.loadError"></span>
+                  <button type="button" class="cfm-btn cfm-btn--sm" @click="loadObjects()">Retry loading</button>
+                </div>
+                <p class="cfm-muted" x-show="ex.loading" style="font-size:12px">Loading the saved Diff's objects…</p>
+                <div class="cfm-work-objects" role="group" aria-label="Changed objects" x-show="!ex.loading && !ex.loadError">
+                  <template x-if="pickerRows().length === 0">
+                    <p class="cfm-list-empty" style="margin:10px" x-text="ex.selectedOnly ? 'Nothing selected.' : 'No aligned changes in this view. Include not-aligned entries to review them.'"></p>
+                  </template>
+                  <template x-for="o in pickerRows()" :key="o.key">
+                    <label class="cfm-member-row">
+                      <input type="checkbox" :value="o.key" x-model="ex.picked" :disabled="!!ex.saving" :aria-label="'Select ' + o.name">
+                      <span class="cfm-badge cfm-badge--muted" x-text="o.unknown ? 'unavailable' : (o.bucket === 'unaligned' ? 'not aligned' : o.bucket)"></span>
+                      <span class="cfm-member-name" x-text="o.name"></span>
+                      <span class="cfm-muted" style="font-size:12px" x-text="o.unknown ? 'Not in this Diff\'s object list' : ((o.mode === 'name' ? 'By Name · ' : 'By ID · ') + o.section_label + (o.table ? ' · ' + o.table : '') + (o.context ? ' · ' + o.context : ''))"></span>
+                    </label>
+                  </template>
+                </div>
+              </div>
+            </template>
+
+            <label class="cfm-field-label cfm-mt-12" for="ex-text">Explanation</label>
+            <textarea id="ex-text" class="cfm-textarea" rows="4" x-model="ex.text" :disabled="!!ex.saving"></textarea>
+            <div x-show="ex.error" class="cfm-inline-error cfm-mt-6" role="alert" x-text="ex.error"></div>
+            <p class="cfm-field-hint" x-show="d && !d.can_change">This checkout can no longer be changed here. Your text is kept so you can copy it.</p>
+          </div>
+          <div class="cfm-dialog-ftr">
+            <span class="cfm-spacer"></span>
+            <button type="button" class="cfm-btn cfm-btn--sm" @click="closeEx()" :disabled="!!ex.saving">Cancel</button>
+            <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--primary" data-ex-save
+                    :disabled="!canSaveEx()"
+                    @click="saveEx()" x-text="ex.saving ? 'Saving…' : (ex.mode === 'edit' ? 'Update explanation' : 'Add explanation')"></button>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+
+  {# ── Deletion confirmation (names the exact cascade) ── #}
+  <div class="cfm-overlay" x-show="confirm" x-cloak @keydown.escape.window="confirm = null"
+       x-effect="confirm ? $nextTick(() => { _trap = window.cfmFocusTrap($refs.confirmDlg) }) : (_trap && _trap())">
+    <div class="cfm-dialog" x-ref="confirmDlg" role="alertdialog" aria-modal="true" aria-labelledby="work-confirm-title">
+      <template x-if="confirm">
+        <div class="cfm-dialog-contents">
+          <div class="cfm-dialog-hdr">
+            <span class="cfm-dialog-title" id="work-confirm-title" x-text="confirm.title"></span>
+            <button type="button" class="cfm-iconbtn" @click="confirm = null" aria-label="Close" title="Close">✕</button>
+          </div>
+          <div class="cfm-dialog-body">
+            <p style="font-size:13px;line-height:1.5" x-text="confirm.body"></p>
+            <p class="cfm-muted cfm-mt-8" style="font-size:12px">Artifacts and Job runs are not affected. This cannot be undone. {{ doc_help('work#deleting-work', 'About deleting Work') }}</p>
+          </div>
+          <div class="cfm-dialog-ftr">
+            <span class="cfm-spacer"></span>
+            <button type="button" class="cfm-btn cfm-btn--sm" @click="confirm = null">Cancel</button>
+            <button type="button" class="cfm-btn cfm-btn--sm cfm-btn--danger" :disabled="!!busy" @click="confirm.run()" x-text="confirm.action"></button>
+          </div>
+        </div>
+      </template>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function workPage() {
+  const VIEW = {{ work_view | tojson }};
+  const CHECKOUT = {{ checkout_id | tojson }};
+  const WAYPOINT = {{ waypoint_id | tojson }};
+  const PREFIX = '{{ url_prefix }}';
+  const api = (p) => '/api/work' + p;
+  async function call(method, path, body) {
+    const r = await fetch(api(path), { method, headers: body ? { 'Content-Type': 'application/json' } : {},
+                                       body: body ? JSON.stringify(body) : undefined });
+    let d = {};
+    try { d = await r.json(); } catch (_) {}
+    if (!r.ok || d.ok === false) throw new Error(d.error || d.detail || ('Request failed (' + r.status + ')'));
+    return d;
+  }
+  const ICON = {
+    ok: '<path d="M4 10.5l3.5 3.5L16 6"/>',
+    missing_older: '<path d="M10 3l8 14H2z"/><path d="M10 8v4"/><circle cx="10" cy="14.6" r=".6" fill="currentColor"/>',
+    missing_latest: '<circle cx="10" cy="10" r="7.5"/><path d="M7 7l6 6M13 7l-6 6"/>',
+    unknown: '<circle cx="10" cy="10" r="7.5"/><path d="M8 8a2 2 0 1 1 2.8 1.8c-.5.3-.8.7-.8 1.3"/><circle cx="10" cy="14" r=".6" fill="currentColor"/>',
+  };
+  const CLS = {
+    ok: 'cfm-src cfm-src--ok', missing_older: 'cfm-src cfm-src--missing_older',
+    missing_latest: 'cfm-src cfm-src--missing_latest', unknown: 'cfm-src cfm-src--unknown',
+  };
+  const TEXT = {
+    ok: 'Sources available', missing_older: 'An older source artifact is missing',
+    missing_latest: 'A latest source artifact is missing — check-in blocked', unknown: 'Source availability unknown',
+  };
+  return {
+    view: VIEW, me: '', busy: false,
+    // list
+    q: '', mine: false, items: [], total: 0, page: 1, perPage: 25, loading: false, listError: '',
+    // new
+    preview: null, newScope: '', newGoals: '', newError: '', newArtifacts: [],
+    // checkout / check-in / waypoint
+    d: null, wp: null, detailError: '', checkinError: '', editingScope: false, scopeDraft: '', goalsDraft: '',
+    choices: {}, ex: null, _exTrap: null, _exSeq: 0, confirm: null, _trap: null, _poll: null,
+
+    async init() {
+      const sp = new URLSearchParams(window.location.search);
+      if (this.view === 'list') {
+        this.q = sp.get('q') || '';
+        await this.loadList();
+      } else if (this.view === 'new') {
+        this.newArtifacts = (sp.get('artifacts') || '').split(',').filter(Boolean);
+        try { this.preview = await call('POST', '/checkouts/preview', { artifacts: this.newArtifacts }); }
+        catch (e) { this.newError = e.message; }
+      } else {
+        await this.loadDetail();
+        if (this.view === 'waypoint' && this.wp) {
+          const diff = sp.get('diff');
+          const anchor = sp.get('explanation') ? 'ex-' + sp.get('explanation') : (diff ? 'diff-' + diff : '');
+          if (anchor) this.$nextTick(() => { const el = document.getElementById(anchor); if (el) el.scrollIntoView({ block: 'center' }); });
+        }
+      }
+    },
+
+    // ── shared formatting ──
+    pad(n) { return String(n).padStart(2, '0'); },
+    statusText(s) { return s === 'open' ? 'Open' : (s === 'complete' ? 'Closed' : (s || '')); },
+    shortLabel(l) { return (l || '').replace(/\.fmp12$/i, ''); },
+    shortName(r) { return this.shortLabel((r && (r.file_name || r.name)) || '(unnamed)'); },
+    refText(r) {
+      if (!r || !r.uuid) return '—';
+      const when = r.timestamp && window.cfmTime ? window.cfmTime.text(r.timestamp) : (r.timestamp || '');
+      return this.shortName(r) + (when ? ' · captured ' + when : '') + (r.origin === 'Job' ? ' (Job run)' : '');
+    },
+    srcIcon(state) {
+      const s = ICON[state] ? state : 'unknown';
+      return '<span class="' + CLS[s] + '" role="img" aria-label="' + TEXT[s] + '" title="' + TEXT[s] + '">'
+           + '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+           + ICON[s] + '</svg></span>';
+    },
+    srcText(state) { return TEXT[state] || TEXT.unknown; },
+    availState(v, latest) { return v === true ? 'ok' : (v === false ? (latest ? 'missing_latest' : 'missing_older') : 'unknown'); },
+    modeLabel(t) { return t.mode === 'job' ? ('Job ' + (t.job_name || '')) : (t.mode === 'carry' ? 'Carried forward' : 'Chosen artifact'); },
+    diffCount(df) { const c = (df.counts || {}).id || {}; return (c.total || 0) + ' change' + (c.total === 1 ? '' : 's') + (c.unaligned ? ' · ' + c.unaligned + ' not aligned' : ''); },
+    coHref() { return PREFIX + '/work/' + encodeURIComponent(CHECKOUT); },
+    trackLabel(tid) { return this.trackHeading(tid, false); },
+    // A track is named by its file. When two tracks share the file, each is told apart by its fixed
+    // position and its opening artifact's capture (compact: date; full: time and origin). Identity is
+    // the track id; the file name is never altered.
+    trackHeading(tid, compact) {
+      const t = this.d && this.d.track_states.find(x => x.track_id === tid);
+      if (!t) return tid;
+      const name = this.shortLabel(t.label);
+      if (!t.same_file) return name;
+      const o = t.opening || {};
+      if (compact) {
+        const at = o.timestamp && window.cfmTime ? window.cfmTime.clock(o.timestamp, true) : '';
+        return name + ' (track ' + t.ordinal + (at ? ', from ' + at : '') + ')';
+      }
+      const when = o.timestamp && window.cfmTime ? window.cfmTime.text(o.timestamp) : '';
+      return name + ' — track ' + t.ordinal + (when ? ', opened from ' + when : '') + (o.origin === 'Job' ? ' (Job run)' : '');
+    },
+
+    // ── list ──
+    async loadList() {
+      this.loading = true; this.listError = '';
+      const p = new URLSearchParams({ q: this.q, page: this.page, per_page: this.perPage });
+      if (!this.mine) p.set('all', 'true');
+      try { const d = await call('GET', '/checkouts?' + p.toString()); this.items = d.items || []; this.total = d.total || 0; this.me = d.me || ''; }
+      catch (e) { this.listError = e.message; }
+      finally { this.loading = false; }
+    },
+    rowSub(it) {
+      if (it.kind === 'diff') return 'Recorded Diff · waypoint ' + it.sequence + ' · ' + this.shortLabel(it.label).replace(/\.fmp12 \(/i, ' (') + (it.matched_objects && it.matched_objects.length ? ' · ' + it.matched_objects.slice(0, 3).join(', ') : '');
+      if (it.kind === 'explanation') return 'Explanation · waypoint ' + it.sequence + ': ' + (it.text || '').split('\n')[0];
+      const first = (it.scope || '').split('\n')[0];
+      const n = it.waypoint_count;
+      return (first || 'No scope') + (n === undefined ? '' : ' · ' + (n ? n + ' waypoint' + (n === 1 ? '' : 's') : 'baseline only'));
+    },
+    hitHref(it) {
+      const co = PREFIX + '/work/' + encodeURIComponent(it.checkout_id || it.id);
+      if (!it.waypoint_id) return co;
+      const p = new URLSearchParams();
+      if (it.diff_id) p.set('diff', it.diff_id);
+      if (it.explanation_id) p.set('explanation', it.explanation_id);
+      return co + '/waypoints/' + encodeURIComponent(it.waypoint_id) + (p.toString() ? '?' + p.toString() : '');
+    },
+
+    // ── new ──
+    async createCheckout() {
+      if (this.busy) return;
+      this.busy = true; this.newError = '';
+      try {
+        const d = await call('POST', '/checkouts', { artifacts: this.newArtifacts, scope: this.newScope, goals: this.newGoals });
+        window.location = PREFIX + '/work/' + encodeURIComponent(d.id);
+      } catch (e) { this.newError = e.message; }
+      finally { this.busy = false; }
+    },
+
+    // ── checkout ──
+    waypointsDesc() { return this.d.waypoints.slice().reverse(); },
+    wpTitle(w) {
+      const parts = w.diffs.map(x => this.trackHeading(x.track_id, true) + (x.carried ? ' unchanged' : ': ' + this.changes(x)));
+      return parts.length ? parts.join(' · ') : 'No changes recorded';
+    },
+    wpSummary(w) {
+      const n = w.explanations.length;
+      if (!n) return 'No explanations';
+      return n + ' explanation' + (n === 1 ? '' : 's') + ' · ' + (w.explanations[0].text || '').split('\n')[0];
+    },
+    changes(df) { const c = (df.counts || {}).id || {}; return (c.total || 0) + ' change' + (c.total === 1 ? '' : 's'); },
+    async loadDetail() {
+      try {
+        this.d = await call('GET', '/checkouts/' + encodeURIComponent(CHECKOUT));
+        this.detailError = '';
+        if (this.view === 'waypoint') this.wp = this.d.waypoints.find(w => w.id === WAYPOINT) || null;
+      } catch (e) { this.detailError = e.message; }
+      this._schedulePoll();
+    },
+    _schedulePoll() {
+      clearTimeout(this._poll);
+      if (this.view !== 'detail' || !this.d || !this.d.pending || this.d.pending.status === 'failed') return;
+      this._poll = setTimeout(async () => {
+        // The owner's page advances its own check-in (records resolved Job results, then starts the
+        // comparison once every track is ready). Anyone else's view only reads.
+        if (this.d && this.d.is_owner && this.d.pending && this.d.pending.status === 'pending') {
+          try { await call('POST', '/checkouts/' + CHECKOUT + '/checkins/' + this.d.pending.id + '/advance'); } catch (_) {}
+        }
+        await this.loadDetail();
+      }, 3000);
+    },
+    async act(fn) {
+      if (this.busy) return;
+      this.busy = true; this.detailError = '';
+      try { await fn(); await this.loadDetail(); }
+      catch (e) { this.detailError = e.message; window.cfmNotify && window.cfmNotify.error(e.message); await this.loadDetail(); }
+      finally { this.busy = false; }
+    },
+    setStatus(s) { return this.act(() => call('PATCH', '/checkouts/' + CHECKOUT, { status: s })); },
+    saveScope() { return this.act(async () => { await call('PATCH', '/checkouts/' + CHECKOUT, { scope: this.scopeDraft, goals: this.goalsDraft }); this.editingScope = false; }); },
+    advance() { return this.act(() => call('POST', '/checkouts/' + CHECKOUT + '/checkins/' + this.d.pending.id + '/advance')); },
+    cancelCheckin() { return this.act(() => call('DELETE', '/checkouts/' + CHECKOUT + '/checkins/' + this.d.pending.id)); },
+    plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); },
+    async askDeleteCheckout() {
+      let p;
+      try { p = await call('GET', '/checkouts/' + CHECKOUT + '/deletion'); }
+      catch (e) { this.detailError = e.message; window.cfmNotify && window.cfmNotify.error(e.message); return; }
+      this.confirm = {
+        title: 'Delete this checkout?', action: 'Delete checkout',
+        body: 'This deletes the whole Work history of ' + this.d.checkout.title + ': its opening baseline, ' + this.plural(p.waypoints, 'waypoint')
+              + ', ' + this.plural(p.diffs, 'saved Diff') + ' and ' + this.plural(p.explanations, 'explanation') + '.',
+        run: () => this.deleteCheckout(false, p.confirmation),
+      };
+    },
+    async deleteCheckout(finishing, confirmation) {
+      if (this.busy) return;
+      this.busy = true;
+      try {
+        await call('DELETE', '/checkouts/' + CHECKOUT + (finishing ? '' : '?confirmation=' + encodeURIComponent(confirmation || '')));
+        window.location = PREFIX + '/work';
+      } catch (e) {
+        this.confirm = null; this.detailError = e.message; window.cfmNotify && window.cfmNotify.error(e.message);
+        await this.loadDetail();
+      } finally { this.busy = false; }
+    },
+    finishWaypointDeletion() {
+      // A recorded intent finishes without a fresh confirmation; a waypoint hidden before intents were
+      // recorded has none, so the deletion it finishes is previewed and confirmed here like any other.
+      const wid = this.d.unfinished_deletion.waypoint_id;
+      return this.act(async () => {
+        const p = await call('GET', '/checkouts/' + CHECKOUT + '/deletion?waypoint_id=' + encodeURIComponent(wid));
+        await call('DELETE', '/checkouts/' + CHECKOUT + '/waypoints/' + wid + '?confirmation=' + encodeURIComponent(p.confirmation));
+      });
+    },
+
+    // ── check-in ──
+    choice(t) { return this.choices[t.track_id] || {}; },
+    setChoice(t, c) { this.choices = { ...this.choices, [t.track_id]: c }; },
+    allChosen() { return this.d && this.d.track_states.every(t => this.choice(t).mode && (this.choice(t).mode !== 'artifact' || this.choice(t).artifact_uuid)); },
+    pickArtifact(t) {
+      this.$dispatch('open-artifact-picker', {
+        title: 'Offer an artifact for ' + this.trackHeading(t.track_id, false), requiresArtifact: true, multiSelect: false,
+        callback: (rows) => {
+          if (!rows || !rows.length) return;
+          const r = rows[0];
+          const when = r.timestamp && window.cfmTime ? window.cfmTime.text(r.timestamp) : '';
+          this.setChoice(t, { mode: 'artifact', artifact_uuid: r.uuid,
+                              label: this.shortLabel(r.fm_file || r.file_name || r.name || r.label || r.uuid) + (when ? ' · captured ' + when : '') });
+        },
+      });
+    },
+    async startCheckin() {
+      if (this.busy) return;
+      const choices = {};
+      for (const t of this.d.track_states) { const c = this.choice(t); choices[t.track_id] = { mode: c.mode, artifact_uuid: c.artifact_uuid }; }
+      this.busy = true; this.checkinError = '';
+      try {
+        await call('POST', '/checkouts/' + CHECKOUT + '/checkins', { choices });
+        window.location = this.coHref();
+      } catch (e) { this.checkinError = e.message; await this.loadDetail(); }
+      finally { this.busy = false; }
+    },
+
+    // ── waypoint ──
+    deleteLabel() {
+      const later = this.d.waypoints.filter(w => w.sequence > this.wp.sequence).length;
+      return 'Delete waypoint ' + this.wp.sequence + (later ? ' and the ' + later + ' later waypoint' + (later === 1 ? '' : 's') : '');
+    },
+    async askDeleteWaypoint() {
+      let p;
+      try { p = await call('GET', '/checkouts/' + CHECKOUT + '/deletion?waypoint_id=' + encodeURIComponent(this.wp.id)); }
+      catch (e) { this.detailError = e.message; window.cfmNotify && window.cfmNotify.error(e.message); return; }
+      const many = p.waypoints > 1, range = p.from_sequence + (many ? '–' + p.to_sequence : '');
+      this.confirm = {
+        title: many ? 'Delete waypoints ' + range + '?' : 'Delete waypoint ' + range + '?',
+        action: many ? 'Delete ' + p.waypoints + ' waypoints' : 'Delete waypoint',
+        body: 'This deletes ' + this.plural(p.waypoints, 'waypoint') + ' (' + range + ') with '
+              + this.plural(p.diffs, 'saved Diff') + ' and ' + this.plural(p.explanations, 'explanation') + '. Waypoints before '
+              + p.from_sequence + ' and the opening baseline stay.',
+        run: async () => {
+          if (this.busy) return;
+          this.busy = true;
+          try {
+            await call('DELETE', '/checkouts/' + CHECKOUT + '/waypoints/' + this.wp.id + '?confirmation=' + encodeURIComponent(p.confirmation));
+            window.location = this.coHref();
+          } catch (e) {
+            this.confirm = null; this.detailError = e.message; window.cfmNotify && window.cfmNotify.error(e.message);
+            await this.loadDetail();
+          } finally { this.busy = false; }
+        },
+      };
+    },
+    // ── explanation dialog: one draft (ex) for Add and Edit over one saved Diff's complete object list ──
+    explainable() { return this.wp ? this.wp.diffs.filter(df => !df.carried && df.object_count > 0) : []; },
+    exDiff() { return this.ex && this.wp ? this.wp.diffs.find(df => df.id === this.ex.diffId) || null : null; },
+    _draft(over) {
+      return { mode: 'add', id: '', diffId: '', objects: [], picked: [], text: '', objMode: 'id', showUnaligned: false,
+               selectedOnly: false, loading: false, loadError: '', saving: false, error: '', token: 0, ...over };
+    },
+    openAdd() {
+      if (this.busy || this.ex || !this.d || !this.d.can_change) return;
+      const ds = this.explainable();
+      this.ex = this._draft({});
+      if (ds.length === 1) this.chooseDiff(ds[0].id);
+    },
+    openEdit(e) {
+      if (this.busy || this.ex || !this.d || !this.d.can_change) return;
+      const first = (e.objects || [])[0] || '';
+      this.ex = this._draft({ mode: 'edit', id: e.id, diffId: e.diff_id, picked: [...(e.objects || [])], text: e.text || '',
+                              selectedOnly: true, objMode: first.startsWith('name:') ? 'name' : 'id' });
+      this.loadObjects();
+    },
+    chooseDiff(id) {
+      if (!this.ex || this.ex.mode !== 'add' || this.ex.saving || this.ex.diffId === id) return;
+      Object.assign(this.ex, { diffId: id, picked: [], objects: [], selectedOnly: false, objMode: 'id', showUnaligned: false });
+      this.loadObjects();
+    },
+    async loadObjects() {
+      const ex = this.ex;
+      if (!ex || !ex.diffId) return;
+      const token = ex.token = ++this._exSeq, diffId = ex.diffId;
+      ex.loading = true; ex.loadError = '';
+      try {
+        const r = await call('GET', '/checkouts/' + CHECKOUT + '/diffs/' + diffId + '/objects');
+        // A response for a closed, re-targeted or superseded draft is dropped, never applied to another.
+        if (this.ex !== ex || ex.token !== token || ex.diffId !== diffId) return;
+        ex.objects = r.objects || [];
+      } catch (err) {
+        if (this.ex !== ex || ex.token !== token) return;
+        ex.loadError = err.message;
+      } finally {
+        if (this.ex === ex && ex.token === token) ex.loading = false;
+      }
+    },
+    unalignedCount() { return this.ex ? this.ex.objects.filter(o => o.mode === this.ex.objMode && o.bucket === 'unaligned').length : 0; },
+    visibleObjects() { return this.ex ? this.ex.objects.filter(o => o.mode === this.ex.objMode && (this.ex.showUnaligned || o.bucket !== 'unaligned')) : []; },
+    pickerRows() {
+      if (!this.ex) return [];
+      if (!this.ex.selectedOnly) return this.visibleObjects();
+      const by = new Map(this.ex.objects.map(o => [o.key, o]));
+      return this.ex.picked.map(k => by.get(k) || { key: k, name: k, unknown: true });
+    },
+    hiddenPicked() {
+      if (!this.ex || this.ex.selectedOnly) return 0;
+      const shown = new Set(this.visibleObjects().map(o => o.key));
+      return this.ex.picked.filter(k => !shown.has(k)).length;
+    },
+    closeEx() { if (this.ex && !this.ex.saving) this.ex = null; },
+    canSaveEx() {
+      const ex = this.ex;
+      return !!(ex && !ex.saving && !this.busy && !ex.loading && !ex.loadError && ex.diffId && ex.picked.length
+                && ex.text.trim() && this.d && this.d.can_change);
+    },
+    async saveEx() {
+      const ex = this.ex;
+      // The same preconditions as the disabled button: a direct or repeated call never sends a request.
+      if (!this.canSaveEx()) return;
+      ex.saving = true; ex.error = ''; this.busy = true;
+      const body = { objects: [...ex.picked], text: ex.text };
+      let id = ex.id;
+      try {
+        if (ex.mode === 'edit') await call('PATCH', '/checkouts/' + CHECKOUT + '/explanations/' + ex.id, body);
+        else id = (await call('POST', '/checkouts/' + CHECKOUT + '/diffs/' + ex.diffId + '/explanations', body)).id;
+        this.ex = null;
+        await this.loadDetail();
+        this.$nextTick(() => { const el = id && document.getElementById('ex-' + id); if (el) el.scrollIntoView({ block: 'center' }); });
+      } catch (err) {
+        ex.error = err.message;                          // the draft stays open, intact, for a retry
+        window.cfmNotify && window.cfmNotify.error(err.message);
+        await this.loadDetail();
+      } finally {
+        ex.saving = false; this.busy = false;
+      }
+    },
+    askDeleteExplanation(e) {
+      if (this.busy || !this.d || !this.d.can_change) return;
+      const n = e.object_names.length, shown = e.object_names.slice(0, 3).join(', ') + (n > 3 ? ' and ' + (n - 3) + ' more' : '');
+      this.confirm = {
+        title: 'Delete this explanation?', action: 'Delete explanation',
+        body: 'This deletes the explanation of ' + this.plural(n, 'object') + ' in ' + this.trackLabel(e.track_id)
+              + ' (' + shown + '). The waypoint and its saved Diffs stay.',
+        run: () => this.deleteExplanation(e),
+      };
+    },
+    async deleteExplanation(e) {
+      if (this.busy) return;
+      this.busy = true; this.detailError = '';
+      let failed = false;
+      try {
+        await call('DELETE', '/checkouts/' + CHECKOUT + '/explanations/' + e.id);
+        this.confirm = null;
+      } catch (err) {
+        failed = true; this.confirm = null; this.detailError = err.message;
+        window.cfmNotify && window.cfmNotify.error(err.message);
+      } finally { this.busy = false; }
+      await this.loadDetail();
+      // The focus trap's own restore lands while the trigger is still disabled; put it back once enabled.
+      if (failed) this.$nextTick(() => { const b = document.getElementById('ex-del-' + e.id); b && b.focus(); });
+    },
+  };
+}
+</script>
+{% endblock %}

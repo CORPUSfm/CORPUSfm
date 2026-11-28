@@ -63,6 +63,11 @@ def _ctx(request: Request, **kwargs) -> dict:
     from corpusfm.app.app_config import load_app_config
     from corpusfm.app.web.routes.api.settings import _upgrade_command
     _u = current_user(request)
+    if is_authenticated(request):
+        # Packet 1478: the first authenticated entry starts the per-process membership prewarm;
+        # every later call is one flag check. Anonymous renders (the login page) stay inert.
+        from corpusfm.app.web import index_prewarm
+        index_prewarm.note_entry()
     return {
         "mode": "server" if _srv() else "local",
         "authenticated": is_authenticated(request),
@@ -664,6 +669,36 @@ async def files_redirect(request: Request):
 @router.get("/tags", response_class=HTMLResponse, dependencies=[Depends(require_auth), Depends(require_gate("library_mcp"))])
 async def tags_page(request: Request):
     return templates.TemplateResponse(request, "tags.html", _ctx(request))
+
+
+# Work (packet 1423): the checkout list/search, a new checkout from an Artifacts selection, and one
+# checkout's timeline. Library permission, like the Artifacts page that starts a checkout.
+@router.get("/work", response_class=HTMLResponse, dependencies=[Depends(require_auth), Depends(require_gate("library_mcp"))])
+async def work_page(request: Request):
+    return templates.TemplateResponse(request, "work.html", _ctx(request, work_view="list", checkout_id="", waypoint_id=""))
+
+
+@router.get("/work/new", response_class=HTMLResponse, dependencies=[Depends(require_auth), Depends(require_gate("library_mcp"))])
+async def work_new_page(request: Request):
+    return templates.TemplateResponse(request, "work.html", _ctx(request, work_view="new", checkout_id="", waypoint_id=""))
+
+
+@router.get("/work/{checkout_id}", response_class=HTMLResponse, dependencies=[Depends(require_auth), Depends(require_gate("library_mcp"))])
+async def work_detail_page(request: Request, checkout_id: str):
+    return templates.TemplateResponse(request, "work.html", _ctx(request, work_view="detail", checkout_id=checkout_id,
+                                                                 waypoint_id=""))
+
+
+@router.get("/work/{checkout_id}/checkin", response_class=HTMLResponse, dependencies=[Depends(require_auth), Depends(require_gate("library_mcp"))])
+async def work_checkin_page(request: Request, checkout_id: str):
+    return templates.TemplateResponse(request, "work.html", _ctx(request, work_view="checkin", checkout_id=checkout_id,
+                                                                 waypoint_id=""))
+
+
+@router.get("/work/{checkout_id}/waypoints/{waypoint_id}", response_class=HTMLResponse, dependencies=[Depends(require_auth), Depends(require_gate("library_mcp"))])
+async def work_waypoint_page(request: Request, checkout_id: str, waypoint_id: str):
+    return templates.TemplateResponse(request, "work.html", _ctx(request, work_view="waypoint", checkout_id=checkout_id,
+                                                                 waypoint_id=waypoint_id))
 
 
 @router.get("/about", response_class=HTMLResponse, dependencies=[Depends(require_auth)])

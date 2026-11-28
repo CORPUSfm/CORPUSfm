@@ -20,9 +20,11 @@ corpusfm/core/xref/
 corpusfm/core/structure_catalog/
 corpusfm/core/structure_intent.py
 corpusfm/core/identity.py
+corpusfm/core/assets.py
 corpusfm/core/occurrence_titles.py
 corpusfm/core/layout_objects.py
 corpusfm/core/filenames.py
+corpusfm/core/file_settings.py
 corpusfm/core/render_diagnostics.py
 corpusfm/core/safe_xml.py
 corpusfm/core/addon/

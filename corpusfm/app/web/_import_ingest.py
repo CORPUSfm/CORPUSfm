@@ -187,10 +187,10 @@ def _pipeline(xml_bytes: bytes, label: str, name: str, addon_package, backend, c
 
     System tags (type:/origin:/fm:) are NOT written here — they are computed at read time from
     the stored record (packet 085 U3e)."""
-    from corpusfm.ingestion.pipeline import ingest
+    from corpusfm.storage.artifact_store import timed_ingest
     name_map = addon_package.name_map if addon_package else {}
     try:
-        artifact = ingest(xml_bytes, label, source_type="manual", name_map=name_map)
+        artifact = timed_ingest(xml_bytes, label, source_type="manual", name_map=name_map)
     except (ValueError, SyntaxError) as exc:
         # Unrecognised root / version-fence rejection / DDR gate / XML syntax error — all raise here and
         # are HARD failures about the bytes, NOT transient. Return an outcome so the pending worker

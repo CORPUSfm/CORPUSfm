@@ -252,8 +252,9 @@ _CATALOG_TO_FOLDER = {
 }
 
 # Calc-bearing fields are summarized too (packet 053 D) but are NOT in _CATALOG_TO_FOLDER on purpose —
-# that map is also the vector index's section filter, and we don't want every field (most of them plain
-# data fields) flooding the search index. So fields get a summary folder ONLY here, gated on has_calc.
+# summarizing every plain data field would multiply model calls. So fields get a summary folder ONLY
+# here, gated on has_calc. (The search index no longer filters by this map: it embeds every object's
+# rendered text, packet 1478.)
 _FIELDS_SECTION = "FieldsForTables"
 
 
@@ -273,6 +274,17 @@ def summarizable_items(artifact: "Artifact") -> list:
     artifact.types so the ingest-time count can't drift from what's actually summarized."""
     from corpusfm.artifact.types import is_summarizable_item
     return [it for it in artifact.items.values() if is_summarizable_item(it)]
+
+
+def ambiguous_summary_aliases(items) -> frozenset:
+    """The legacy ``folder/name`` summary keys that more than one of ``items`` would resolve to."""
+    seen: dict = {}
+    for it in items:
+        folder = _summary_folder(it)
+        if folder:
+            key = f"{folder}/{getattr(it, 'name', '')}"
+            seen[key] = seen.get(key, 0) + 1
+    return frozenset(k for k, n in seen.items() if n > 1)
 
 
 def _xref_usage_index(artifact: "Artifact", cap: int = 12) -> dict:
@@ -369,15 +381,16 @@ def generate_summaries(
     return summaries
 
 
-def lookup_summary(summaries: dict, item) -> str:
+def lookup_summary(summaries: dict, item, *, legacy_alias: bool = True) -> str:
     """Resolve an item's summary across v2 (item_id key) + v1/alias (folder/name) files.
-    Prefers the collision-proof item_id; falls back to folder/name."""
+    Prefers the collision-proof item_id; falls back to folder/name only when ``legacy_alias`` — a
+    caller that knows two items share that folder/name passes False, since the alias names neither."""
     if not summaries:
         return ""
     s = summaries.get(getattr(item, "item_id", "") or "")
     if s:
         return s
-    folder = _summary_folder(item)
+    folder = _summary_folder(item) if legacy_alias else None
     if folder:
         return summaries.get(f"{folder}/{getattr(item, 'name', '')}", "") or ""
     return ""

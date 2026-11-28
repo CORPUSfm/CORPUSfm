@@ -1,0 +1,16 @@
+# FileMaker XML schema mappings for FMSaveAsXML version 2.3.0.1 — DELTA over 2.3.0.0.
+# Corresponds to FileMaker Pro 26.1.1 (packet 1476).
+#
+# `inherits: 2.3.0.0` deep-merges this file onto the v2.3.0.0 mappings: 2.3.0.1 adds no catalog or
+# reference type that needs a mapping change (its two new step ids live in structure_catalog.yaml).
+# Measured on two same-file 26.0.3/26.1.1 export pairs (2026-11-18): identical section and item
+# counts, no unknown catalogs/steps/references, no analyzer or render failure. What 26.1.1 DOES add is richer nested content inside catalogs
+# already mapped — typed table-view columns, rich table-view state, full chart configuration, the
+# `Set Field by Name` spelling, `WindowState` and `Defaults@onOpenLayout` in the file Metadata block.
+# Those are handled in code (layout_objects / section_renderer / xref graph) or reported as
+# projection limits, never by a mapping here.
+#
+# rendering.yaml and structure_catalog.yaml ship as `inherits: 2.3.0.0` deltas (packet 1478-01):
+# they add only the measured 26.1.1 by-name steps 249/250; everything else comes from v2.3.0.0.
+inherits: "2.3.0.0"
+schema_version: "2.3.0.1"

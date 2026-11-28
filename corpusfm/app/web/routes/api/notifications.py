@@ -89,7 +89,13 @@ def notifications_status(request: Request, ctx: AppContext = Depends(get_ctx)) -
             latest_name = cfg.name
             latest_status = st.last_status or ""
 
+    # Packet 1478: the unacknowledged search-index upgrade event id (process memory — no read), so a
+    # page loaded before startup reconciliation finished still learns of it on its next poll.
+    from corpusfm.server import index_upgrade
+    upgrade_event = index_upgrade.pending_event()
+
     return JSONResponse({
+        "index_upgrade_event": upgrade_event,
         "alert_count": alert_count,
         "newest_alert": newest_alert,
         "latest_job_ts": latest_ts,

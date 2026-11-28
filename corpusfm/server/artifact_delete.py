@@ -32,19 +32,23 @@ def delete_artifact_fully(backend, uuid: str) -> bool:
     # a gone record (semantic_search surfaces hits that resolve to nothing, with no reconcile sweep).
     # Deindexing first means a crash instead leaves a still-present record with a stale-but-recoverable
     # index that self-corrects on the next enrichment.
+    # The source guard (packet 1478) spans the deindex THROUGH the record delete, so an in-flight build of
+    # this artifact can neither commit in the deindex→delete gap nor after it. A deindex failure is still
+    # best-effort (logged inside the guard); the record delete proceeds.
+    from corpusfm.server.ai.vector_index import source_change_guard
+    idx = None
     try:
         from corpusfm.server.ai.vector_index import has_embedding_configured, get_vector_index
         from corpusfm.app.app_config import load_app_config
         cfg = load_app_config()
         if has_embedding_configured(cfg):
             idx = get_vector_index(cfg)
-            if idx is not None:
-                idx.delete_artifact(uuid)
     except Exception:
-        logger.debug("delete cascade: deindex failed for %s", uuid, exc_info=True)
+        logger.debug("delete cascade: the index could not be opened for %s", uuid, exc_info=True)
 
-    # Publishes the removal itself (packet 1361-01); also purges the artifact's history (both backends).
-    backend.delete_artifact(uuid)
+    with source_change_guard(uuid, idx, keep_intent=False, strict=False):
+        # Publishes the removal itself (packet 1361-01); also purges the artifact's history (both backends).
+        backend.delete_artifact(uuid)
 
     # Repoint this job's PROMOTION link at the newest survivor (packet 1361-01). With no survivor
     # the link is kept with a blank target, and the lineage's remaining artifacts — if any ever

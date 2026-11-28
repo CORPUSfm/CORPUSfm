@@ -53,7 +53,10 @@ not restart FileMaker Server.
 
 1. Review the displayed target version and release information.
 2. Choose **Apply update & restart** and confirm the exact update you inspected.
-3. Wait for CORPUSfm to return, then sign in or reconnect the MCP client if needed.
+3. Wait for CORPUSfm to return. The page reloads by itself once the new version answers; if it says
+   the old version is still running or that CORPUSfm did not come back, wait a moment and reload.
+   On Windows, if CORPUSfm stays offline, use **Solution 5**. Then sign in or reconnect the MCP
+   client if needed.
 4. Open Updates again and refresh the result.
 
 **Done when:** the running version reflects the inspected update and the page reports **Up to date**.

@@ -57,6 +57,19 @@ On the local dev/test path, this is where artifacts are stored on disk. On a co-
 install the storage backend is the FileMaker database instead, and this control gives way to a
 note saying so — there's no local directory to choose.
 
+The panel also reports usage — **Refresh usage** reads it again:
+
+- **Hosted FileMaker file size** (server install) — the size of the storage database as FileMaker
+  Server reports it. CORPUSfm reads it through the [Admin API key](#admin-api-key-pki), so it shows
+  **Unavailable** when no Admin API key is registered, when that key belongs to a different server
+  from the storage database, or when the Admin API does not answer. The artifact count does not
+  depend on it. On the local path this line is **Storage**, the size of the archive directory.
+- **Artifacts** — how many artifacts the catalog holds.
+- **Encryption** — whether [blob encryption](#blob-encryption) is on.
+
+The search index is a separate store; its size on disk is shown under **Semantic index** on the same
+tab (see [Semantic search & the index](/docs/semantic-search)).
+
 ## Blob encryption
 
 Stored binary blobs (the artifact data, source XML, name maps, and deliverables) are always
@@ -136,12 +149,24 @@ so they **travel with your corpus**: if you move CORPUSfm to a new box, everyone
 existing logins and tokens — nothing to re-create. Only passwords never leave as plaintext (just
 one-way hashes are stored). Passwords protect access; they are not the blob-encryption key.
 
+## Restarting CORPUSfm
+
+On a server install, **Settings → CORPUSfm → Server → Reload server** restarts the CORPUSfm web
+service after you confirm. It stops the running process and the service manager starts it again;
+FileMaker Server is not restarted. Browser and MCP sessions drop for a few seconds and the page does
+not reload on its own — reload it once CORPUSfm answers again. As with an update, requests still open
+when the restart begins get about five seconds to finish and are then ended.
+
 ## Updates
 
 Shows the current build and whether the install is behind the tracked branch. When it is,
-**Apply update & restart** pulls the new code and restarts the service. This needs a source
-checkout with repository access; a packaged build without it simply reports the available
-version.
+**Apply update & restart** asks the server's privileged updater to advance to the exact commit you
+inspected and restart the service; it refuses if the tracked branch has moved since you checked. A
+checkout with no source-pull credential cannot do this, and Updates says to re-run the installer
+instead. While the service restarts, the page says so and reloads only once the server answers on
+the new version; if the old version is still answering when it stops waiting, it says so rather
+than reloading. Requests still open when the restart begins get about five seconds to finish and
+are then ended, so a connected MCP client may see its in-flight call fail and should retry it.
 
 An **"Update available"** notice also appears in the sidebar footer for **everyone** — a passive
 heads-up (checked every couple of hours) that a newer build is ready. It's shown to all users on

@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib.util
 import hashlib
 import json
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -219,3 +220,173 @@ def test_version_authority_is_the_application_not_the_installer_history():
     assert 'app_root / "release-build.txt"' in RG_SRC
     assert '"rev-list", "--count"' not in RG_SRC
     assert '["git", "-C", str(ROOT), "rev-list", "--count", "HEAD"]' not in RG_SRC
+
+
+def _record_linux_lane(monkeypatch, sudo_pw):
+    calls = []
+
+    def fake_ssh(host, remote_cmd, secrets, timeout=120, stdin_text=None, tty=False):
+        calls.append({"cmd": remote_cmd, "stdin": stdin_text, "tty": tty})
+        return 1, ""
+
+    monkeypatch.setattr(rg_live, "_ssh", fake_ssh)
+    monkeypatch.setattr(rg_live, "_scp", lambda *a, **k: (0, ""))
+    rg_live._linux_lane(Path("/r"), Path("/r/l.zip"), Path("/r/l.zip.sha256"), "linux",
+                        "fm-secret", "cfm-secret", rg.Secrets(["fm-secret", "cfm-secret", sudo_pw]),
+                        sudo_pw=sudo_pw)
+    return calls
+
+
+def test_linux_sudo_password_travels_only_as_the_first_stdin_line(monkeypatch):
+    # A box whose sudo policy needs a password: the gate authenticates every sudo call from stdin,
+    # never from argv, and the bytes after the password reach the command exactly as before.
+    plain = _record_linux_lane(monkeypatch, "")
+    authed = _record_linux_lane(monkeypatch, "box-sudo-secret")
+    assert len(plain) == len(authed)
+    sudo_calls = 0
+    for before, after in zip(plain, authed):
+        assert "box-sudo-secret" not in after["cmd"]
+        if before["cmd"].startswith(("sudo ", "exec sudo ")):
+            sudo_calls += 1
+            assert after["stdin"] == "box-sudo-secret\n" + (before["stdin"] or "")
+            if before["tty"]:
+                # the prompted uninstaller keeps a terminal, but a remote one: sudo authenticates on
+                # plain stdin (an ssh -tt pty flushes the queued password) and `script` owns the pty
+                command = before["cmd"][len("sudo "):]
+                assert after["cmd"] == f"sudo -k -S -p '' script -qec {shlex.quote(command)} /dev/null"
+                assert after["tty"] is False
+            else:
+                assert after["cmd"] == before["cmd"].replace("sudo ", "sudo -k -S -p '' ", 1)
+                assert after["tty"] == before["tty"]
+        else:
+            assert after == before
+    assert sudo_calls == 9   # install, users, origin, sshCommand, key, ls-remote, backend, version, uninstall
+    assert sum(1 for c in plain if c["tty"]) == 1 and not any(c["tty"] for c in authed)
+    install = next(c for c in authed if "install.sh" in c["cmd"])
+    assert install["stdin"].startswith("box-sudo-secret\n") and install["stdin"].count("\n") == 3
+    for secret in ("fm-secret", "cfm-secret"):
+        assert all(secret not in c["cmd"] for c in authed)
+
+
+def test_linux_lane_is_unchanged_when_no_sudo_password_is_supplied(monkeypatch):
+    for call in _record_linux_lane(monkeypatch, ""):
+        assert "-S" not in call["cmd"].split("'")[0] and "-k -S" not in call["cmd"]
+
+
+def test_live_gate_refuses_before_any_lane_when_linux_sudo_cannot_authenticate(monkeypatch, tmp_path):
+    monkeypatch.setattr(rg_live, "_package_identity",
+                        lambda *a: (("p", "s"), ("p", "s"), ("ok", True)))
+    monkeypatch.setattr(rg_live, "_linux_clean", lambda *a: True)
+    monkeypatch.setattr(rg_live, "_win_clean", lambda *a: True)
+    seen = []
+    monkeypatch.setattr(rg_live, "_ssh", lambda host, cmd, secrets, timeout=120, stdin_text=None, tty=False:
+                        (seen.append((cmd, stdin_text)) or (1, "sudo: a password is required")))
+    lanes = []
+    monkeypatch.setattr(rg_live, "_linux_lane", lambda *a, **k: lanes.append("linux"))
+    monkeypatch.setattr(rg_live, "_win_lane", lambda *a, **k: lanes.append("windows"))
+    rc = rg_live.run_live_gate(root=tmp_path, version="0.t", expected_commit="a" * 40, release_dir=tmp_path,
+                               linux_host="l", windows_host="w", report=tmp_path / "r.md",
+                               secrets=rg.Secrets(["x"]), fm_pw="x", cfm_pw="y", linux_sudo_pw="z",
+                               sections=[], pat_checks=[], health_checks=[], cleanliness_checks=[])
+    assert rc == 2 and lanes == []
+    assert seen == [("sudo -k -S -p '' true && echo SUDO-OK", "z\n")]
+
+
+# ── FileMaker OData health is judged against each box's own pre-install answer ──────────
+
+def _probe(code, realm=None, extra=""):
+    challenge = f'WWW-Authenticate: Basic realm="{realm}"\r\n' if realm is not None else ""
+    status = f"HTTP/2 {code} \r\n" if code != "000" else ""
+    return f"{extra}{status}server: nginx\r\n{challenge}\r\nCFM-CODE={code}"
+
+
+def test_odata_probe_parses_status_and_the_last_responses_realm():
+    assert rg_live._parse_odata_probe(_probe("200")) == {"code": "200", "realm": None}
+    assert rg_live._parse_odata_probe(_probe("401", "FileMaker OData")) == {"code": "401", "realm": "FileMaker OData"}
+    assert rg_live._parse_odata_probe(_probe("000")) == {"code": "000", "realm": None}
+    assert rg_live._parse_odata_probe("") == {"code": "000", "realm": None}
+    # an earlier response's challenge never stands in for the final one
+    earlier = 'HTTP/1.1 401 \r\nWWW-Authenticate: Basic realm="FileMaker OData"\r\n\r\n'
+    assert rg_live._parse_odata_probe(_probe("200", extra=earlier)) == {"code": "200", "realm": None}
+
+
+def test_odata_baseline_accepts_only_200_or_the_filemaker_odata_challenge():
+    ok = [{"code": "200", "realm": None}, {"code": "401", "realm": "FileMaker OData"}]
+    bad = [{"code": "000", "realm": None},            # connection failure
+           {"code": "401", "realm": None},            # 401 without a challenge
+           {"code": "401", "realm": "Some Proxy"},    # a foreign challenge
+           {"code": "302", "realm": None}, {"code": "404", "realm": None}, {"code": "502", "realm": None}]
+    assert all(rg_live._odata_baseline_problem(o) is None for o in ok)
+    assert all(rg_live._odata_baseline_problem(o) for o in bad)
+
+
+def test_odata_after_uninstall_must_match_the_baseline():
+    ok200 = {"code": "200", "realm": None}
+    fm401 = {"code": "401", "realm": "FileMaker OData"}
+    assert rg_live._odata_unchanged(ok200, dict(ok200))
+    assert rg_live._odata_unchanged(fm401, dict(fm401))
+    for before, after in ((ok200, fm401), (fm401, ok200),
+                          (fm401, {"code": "401", "realm": "Other"}), (fm401, {"code": "401", "realm": None}),
+                          (ok200, {"code": "000", "realm": None}), (fm401, {"code": "000", "realm": None}),
+                          (ok200, {"code": "502", "realm": None})):
+        assert not rg_live._odata_unchanged(before, after), (before, after)
+
+
+def _linux_lane_with_odata(monkeypatch, after_text, before):
+    def fake_ssh(host, remote_cmd, secrets, timeout=120, stdin_text=None, tty=False):
+        if "CFM-CODE=" in remote_cmd:
+            return 0, after_text
+        return 1, ""
+
+    monkeypatch.setattr(rg_live, "_ssh", fake_ssh)
+    monkeypatch.setattr(rg_live, "_scp", lambda *a, **k: (0, ""))
+    lane = rg_live._linux_lane(Path("/r"), Path("/r/l.zip"), Path("/r/l.zip.sha256"), "linux",
+                               "fm", "cfm", rg.Secrets([]), odata_before=before)
+    (row,) = [r for r in lane["uninstall"] if r[0] == "FMS OData answers as before install"]
+    return row
+
+
+def test_linux_lane_passes_a_matching_filemaker_challenge_and_fails_a_changed_answer(monkeypatch):
+    fm401 = {"code": "401", "realm": "FileMaker OData"}
+    assert _linux_lane_with_odata(monkeypatch, _probe("401", "FileMaker OData"), fm401)[1] is True
+    assert _linux_lane_with_odata(monkeypatch, _probe("200"), fm401)[1] is False
+    assert _linux_lane_with_odata(monkeypatch, _probe("401", "Other"), fm401)[1] is False
+    assert _linux_lane_with_odata(monkeypatch, _probe("000"), fm401)[1] is False
+    assert _linux_lane_with_odata(monkeypatch, _probe("401", "FileMaker OData"), None)[1] is False
+
+
+def test_live_gate_refuses_before_any_lane_without_a_filemaker_odata_baseline(monkeypatch, tmp_path):
+    monkeypatch.setattr(rg_live, "_package_identity", lambda *a: (("p", "s"), ("p", "s"), ("ok", True)))
+    monkeypatch.setattr(rg_live, "_linux_clean", lambda *a: True)
+    monkeypatch.setattr(rg_live, "_win_clean", lambda *a: True)
+    monkeypatch.setattr(rg_live, "_linux_sudo_ok", lambda *a: True)
+    monkeypatch.setattr(rg_live, "_linux_odata", lambda *a: {"code": "401", "realm": "FileMaker OData"})
+    monkeypatch.setattr(rg_live, "_win_odata", lambda *a: {"code": "000", "realm": None})
+    lanes = []
+    monkeypatch.setattr(rg_live, "_linux_lane", lambda *a, **k: lanes.append("linux"))
+    monkeypatch.setattr(rg_live, "_win_lane", lambda *a, **k: lanes.append("windows"))
+    rc = rg_live.run_live_gate(root=tmp_path, version="0.t", expected_commit="a" * 40, release_dir=tmp_path,
+                               linux_host="l", windows_host="w", report=tmp_path / "r.md",
+                               secrets=rg.Secrets(["x"]), fm_pw="x", cfm_pw="y", linux_sudo_pw="z",
+                               sections=[], pat_checks=[], health_checks=[], cleanliness_checks=[])
+    assert rc == 2 and lanes == []
+
+
+def test_lanes_receive_the_recorded_baselines(monkeypatch, tmp_path):
+    monkeypatch.setattr(rg_live, "_package_identity", lambda *a: (("p", "s"), ("p", "s"), ("ok", True)))
+    monkeypatch.setattr(rg_live, "_linux_clean", lambda *a: True)
+    monkeypatch.setattr(rg_live, "_win_clean", lambda *a: True)
+    monkeypatch.setattr(rg_live, "_linux_sudo_ok", lambda *a: True)
+    lin_obs = {"code": "401", "realm": "FileMaker OData"}
+    win_obs = {"code": "200", "realm": None}
+    monkeypatch.setattr(rg_live, "_linux_odata", lambda *a: lin_obs)
+    monkeypatch.setattr(rg_live, "_win_odata", lambda *a: win_obs)
+    got = {}
+    empty = {"install": [], "pat": [], "health": [], "uninstall": []}
+    monkeypatch.setattr(rg_live, "_linux_lane", lambda *a, **k: (got.update(linux=k["odata_before"]) or empty))
+    monkeypatch.setattr(rg_live, "_win_lane", lambda *a, **k: (got.update(windows=k["odata_before"]) or empty))
+    rg_live.run_live_gate(root=tmp_path, version="0.t", expected_commit="a" * 40, release_dir=tmp_path,
+                          linux_host="l", windows_host="w", report=tmp_path / "r.md",
+                          secrets=rg.Secrets(["x"]), fm_pw="x", cfm_pw="y", linux_sudo_pw="z",
+                          sections=[], pat_checks=[], health_checks=[], cleanliness_checks=[])
+    assert got == {"linux": lin_obs, "windows": win_obs}

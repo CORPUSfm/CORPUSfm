@@ -242,8 +242,16 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   padding: 12px 18px; border-top: 1px solid var(--border);
 }
 .cfm-dialog-ftr .cfm-spacer { flex: 1 1 auto; }
-/* Artifacts "Needs re-ingestion" banner (packet 1467): a row like the filter bar, but not one. */
-.cfm-reingest-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+/* Artifact-detail footer (packet 1477): too many operations for one row at the 820px wide-dialog
+   ceiling, which sits ABOVE the 640px phone breakpoint — so it wraps by its own width, not by a
+   viewport query. Operations wrap among themselves; Close/Save never split and hold the trailing edge. */
+.cfm-dialog-ftr--artifact-detail { flex-wrap: wrap; row-gap: 8px; }
+.cfm-ftr-secondary {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+  flex: 1 1 auto; min-width: 0;
+}
+.cfm-ftr-secondary > span:not(.cfm-confirm) { min-width: 0; overflow-wrap: anywhere; }
+.cfm-ftr-primary { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; margin-left: auto; }
 .cfm-dialog-contents { display: contents; }
 
 /* Keyboard-shortcuts help overlay (built by kit.js _cfmInitShortcuts). */
@@ -368,6 +376,8 @@ select:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
   font-size: 15px; line-height: 1; cursor: pointer; padding: 0 2px;
 }
 .cfm-note-x:hover { color: var(--text-strong); }
+.cfm-note-action { flex-shrink: 0; }
+.cfm-note-action[hidden] { display: none; }
 .cfm-note--success  { border-left-color: var(--health-ok); }
 .cfm-note--error    { border-left-color: var(--health-broken); }
 .cfm-note--info     { border-left-color: var(--link); }

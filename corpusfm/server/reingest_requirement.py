@@ -16,11 +16,13 @@ THE OPERATION: :func:`apply_update_status`, called by BOTH update paths once the
   notice flow recorded.
 
 Never at service startup. When the update declares re-ingestion, every existing schema artifact is
-marked; otherwise every outstanding mark is cleared. **Clean is the state an update assigns, not proof
-that stored content was regenerated.** A committed re-ingest also clears its own mark; a failed one
-does not. An answer that cannot be determined is clean. Write failures are logged and reported, never
-retried or rolled back: the next update sets the state again. A transition already applied is not
-applied twice, so an artifact re-ingested in between is not made stale again.
+marked with that requirement. Otherwise — and when the answer cannot be determined — no mark is
+written or removed: an outstanding mark is carried forward until that artifact's re-ingest commits,
+which is the ONLY thing that clears it (packet 1478 carry-forward, superseding packet 1467's
+"a non-declaring update clears the marks"). Write failures are logged and reported, never rolled
+back or retried, and a failed write is never recorded as "nothing required". A transition already
+applied — even partially — is not applied twice, so an artifact re-ingested in between is not made
+stale again.
 """
 from __future__ import annotations
 
@@ -167,7 +169,7 @@ def commit_changes_output(repo: Path, sha: str, inputs=None) -> bool:
 
 
 def requires_reingestion(installed_build: Optional[int], declared_revision: Optional[int]) -> Optional[bool]:
-    """True / False, or None when it cannot be determined (which the operation treats as clean)."""
+    """True / False, or None when undetermined; existing marks survive False and None."""
     if not installed_build or not declared_revision:
         return None
     return declared_revision > installed_build
@@ -176,7 +178,8 @@ def requires_reingestion(installed_build: Optional[int], declared_revision: Opti
 # ── the one status-setting operation ─────────────────────────────────────────────────────────
 
 def _set_marks(backend, mark: Optional[dict]) -> dict:
-    """Mark every stored schema artifact with ``mark``, or clear every outstanding mark (``None``).
+    """Mark every stored schema artifact with ``mark``. With ``None`` nothing is written: outstanding
+    marks are only counted, because no update may clear a mark it did not satisfy (1478).
     Per-record failures are counted and logged, never raised."""
     from corpusfm.artifact.capabilities import SCHEMA_TYPES
     from corpusfm.server import catalog
@@ -184,34 +187,38 @@ def _set_marks(backend, mark: Optional[dict]) -> dict:
 
     eng = backend.engine
     changed, unchanged, failed, confirmed = 0, 0, [], []
+    actionable = 0      # marked AND re-ingestable (retained source): what a user can act on (1478)
+    failed_actionable = 0   # re-ingestable but its mark could not be written: never reported clean
     for row in eng.list_where(_STORAGE, isin={"Type": sorted(SCHEMA_TYPES)}):
         jor = dict(row.jor or {})
         if jor.get("Type") not in SCHEMA_TYPES:
             continue
         if mark is None:
-            if KEY not in jor:
-                unchanged += 1
-                continue
-            jor.pop(KEY)
-        else:
-            current = jor.get(KEY)
-            if isinstance(current, dict) and current.get("requirement") == mark["requirement"]:
-                unchanged += 1
-                continue
-            jor[KEY] = mark
+            unchanged += 1
+            actionable += bool(jor.get(KEY) and jor.get("has_source"))
+            continue
+        current = jor.get(KEY)
+        if isinstance(current, dict) and current.get("requirement") == mark["requirement"]:
+            unchanged += 1
+            actionable += bool(jor.get("has_source"))
+            continue
+        jor[KEY] = mark
         try:
             written = eng.update(_STORAGE, row.key, jor)
         except Exception:
             logger.error("needs re-ingestion: could not set the status of %s", row.key, exc_info=True)
             failed.append(row.key)
+            failed_actionable += bool(jor.get("has_source"))
             continue
         changed += 1
+        actionable += bool(jor.get("has_source"))
         if written is None:
             catalog.note_unpublishable_write(_STORAGE, row.key, "reingest status")
         else:
             confirmed.append((catalog.TABLE_STORAGE, written.key, written.raw))
     catalog.publish_batch(backend, confirmed, ())   # one operation, published once
-    return {"changed": changed, "unchanged": unchanged, "failed": failed}
+    return {"changed": changed, "unchanged": unchanged, "failed": failed, "actionable": actionable,
+            "failed_actionable": failed_actionable}
 
 
 def apply_update_status(backend, *, installed_build: Optional[int], incoming_build: Optional[int],
@@ -225,7 +232,7 @@ def apply_update_status(backend, *, installed_build: Optional[int], incoming_bui
     verdict = requires_reingestion(installed_build, declared_revision)
     if verdict is None:
         logger.warning("needs re-ingestion: %s update %s could not be evaluated (declared revision "
-                       "%s); artifacts are set clean", path, transition, declared_revision)
+                       "%s); existing marks are kept", path, transition, declared_revision)
     required = bool(verdict)
     mark = None
     if required:
@@ -234,12 +241,12 @@ def apply_update_status(backend, *, installed_build: Optional[int], incoming_bui
                 "marked_utc": datetime.now(timezone.utc).isoformat(timespec="seconds")}
     result = _set_marks(backend, mark)
     if result["failed"]:
-        logger.error("needs re-ingestion: %d artifact status write(s) failed for %s; the next "
-                     "update sets the status again", len(result["failed"]), transition)
+        logger.error("needs re-ingestion: %d artifact status write(s) failed for %s; they stay unmarked "
+                     "and this transition is not re-applied", len(result["failed"]), transition)
     if installed_build and incoming_build:
         update_notice.record_reingest_transition(
             transition, incoming_build=incoming_build, required=required,
-            outstanding=(result["changed"] + result["unchanged"]) if required else 0)
+            outstanding=result["actionable"], failed=result["failed_actionable"])
     return {"transition": transition, "path": path, "required": required,
             "determined": verdict is not None, "declared_revision": declared_revision, **result}
 
@@ -253,12 +260,19 @@ def summary_line(summary: dict) -> str:
     failed = len(summary.get("failed") or [])
     tail = f" {failed} could not be updated; see the server log." if failed else ""
     if summary.get("required"):
-        n = summary.get("changed", 0) + summary.get("unchanged", 0) - failed
+        n = summary.get("actionable", 0)
+        if not n and not failed:
+            return ""
         return (f"This update changes what ingestion stores: {n} artifact{'s' if n != 1 else ''} "
                 f"marked Needs re-ingestion.{tail}")
-    if summary.get("changed") or failed:
-        return f"Re-ingestion marks cleared on {summary.get('changed', 0)} artifact(s).{tail}"
-    return ""
+    n = summary.get("actionable", 0)
+    if not n:
+        return ""
+    pending = (f"{n} artifact{'s' if n != 1 else ''} still marked Needs re-ingestion from an "
+               f"earlier update {'is' if n == 1 else 'are'} kept.")
+    if not summary.get("determined", True):
+        return f"Whether this update changes what ingestion stores could not be determined; {pending}"
+    return f"This update does not change what ingestion stores; {pending}"
 
 
 # ── the two entry points ─────────────────────────────────────────────────────────────────────

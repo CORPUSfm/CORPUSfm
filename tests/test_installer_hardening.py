@@ -46,8 +46,11 @@ def test_checksum_mismatch_dies_before_extract():
     # extract only ever consumes the file the primitive returned.
     prim = _T[_T.index("function Get-VerifiedInput"):_T.index("# <<< verified-input primitive")]
     assert prim.index("Die (") < prim.index("Move-Item"), "a mismatch must refuse before the file is promoted"
-    fetched = _T.index("$zip = Get-VerifiedInput $script:PythonEmbedRecord", _T.index("function Ensure-BundledPython"))
-    extract = _T.index("Expand-Archive -Path $zip -DestinationPath $PyDir")
+    # RE-EXPRESSED (1478): the runtime is a PBS tar.gz extracted by Expand-PinnedPythonRuntime into a
+    # stage; the extract still only ever consumes the file the primitive returned.
+    fn = _T.index("function Ensure-BundledPython")
+    fetched = _T.index("$archive = Get-VerifiedInput $script:PythonRuntimeRecord", fn)
+    extract = _T.index("Expand-PinnedPythonRuntime $archive", fn)
     assert fetched < extract, "the runtime archive must be verified before it is extracted"
 
 

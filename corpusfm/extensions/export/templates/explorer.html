@@ -13,7 +13,7 @@
 <body x-data="fmExplorer" @keydown.window="handleKeydown($event)" :class="{'graph-fs': graphFullscreen, compact: isCompact, narrow: isNarrow}">
 
 <div id="splash">
-  <div id="splash-wordmark">__CORPUSFM_WORDMARK__</div>
+  <div id="splash-wordmark"><div id="splash-wm-dark">__CORPUSFM_WORDMARK__</div><div id="splash-wm-light">__CORPUSFM_HDR_WM_LIGHT__</div></div>
   <div id="splash-product">Explorer</div>
   <div id="splash-sub">Preparing schema&hellip;</div>
   <div id="splash-bar-wrap"><div id="splash-bar"></div></div>
@@ -552,6 +552,26 @@
             </div>
           </div>
         </template>
+        <template x-if="currentXRef.runs_scripts?.length">
+          <div class="xref-group">
+            <h4 @click="toggleXRef('runs_scripts')" x-text="(isXRefCollapsed('runs_scripts')?'▶ ':'▼ ')+'Runs scripts'"></h4>
+            <div x-show="!isXRefCollapsed('runs_scripts')">
+              <template x-for="s in currentXRef.runs_scripts" :key="xrefKey(s)">
+                <a class="xref-link" href="#" @click.prevent="navigateXRef('ScriptCatalog',s)" x-text="xrefName(s)"></a>
+              </template>
+            </div>
+          </div>
+        </template>
+        <template x-if="currentXRef.file_triggers?.length">
+          <div class="xref-group">
+            <h4 @click="toggleXRef('file_triggers')" x-text="(isXRefCollapsed('file_triggers')?'▶ ':'▼ ')+'Run by file script triggers'"></h4>
+            <div x-show="!isXRefCollapsed('file_triggers')">
+              <template x-for="f in currentXRef.file_triggers" :key="xrefKey(f)">
+                <a class="xref-link" href="#" @click.prevent="navigateXRef('FileSettings',f)" x-text="xrefName(f)"></a>
+              </template>
+            </div>
+          </div>
+        </template>
         <template x-if="currentXRef.shows_records_from?.length">
           <div class="xref-group">
             <h4 @click="toggleXRef('shows_records_from')" x-text="(isXRefCollapsed('shows_records_from')?'▶ ':'▼ ')+'Shows records from'"></h4>
@@ -629,6 +649,50 @@
               <template x-for="t in currentXRef.related_tos" :key="xrefKey(t)">
                 <a class="xref-link" href="#" @click.prevent="navigateXRef('TableOccurrenceCatalog',t)"
                    x-text="xrefName(t) + (t.via ? ' · via ' + t.via : '')"></a>
+              </template>
+            </div>
+          </div>
+        </template>
+        <template x-if="currentXRef.uses_assets?.length">
+          <div class="xref-group">
+            <h4 @click="toggleXRef('uses_assets')" x-text="(isXRefCollapsed('uses_assets')?'▶ ':'▼ ')+'Uses assets'"></h4>
+            <div x-show="!isXRefCollapsed('uses_assets')">
+              <template x-for="a in currentXRef.uses_assets" :key="xrefKey(a)">
+                <a class="xref-link" href="#" data-asset-use @click.prevent="navigateXRef('LibraryCatalog',a)"
+                   x-text="xrefName(a) + ' · ' + a.site + (a.provenance ? ' — ' + a.provenance : '')"></a>
+              </template>
+            </div>
+          </div>
+        </template>
+        <template x-if="currentXRef.used_by_layout_objects?.length">
+          <div class="xref-group">
+            <h4 @click="toggleXRef('used_by_layout_objects')" x-text="(isXRefCollapsed('used_by_layout_objects')?'▶ ':'▼ ')+'Used by layout objects'"></h4>
+            <div x-show="!isXRefCollapsed('used_by_layout_objects')">
+              <template x-for="l in currentXRef.used_by_layout_objects" :key="xrefKey(l)">
+                <a class="xref-link" href="#" data-asset-site @click.prevent="navigateXRef('LayoutCatalog',l)"
+                   x-text="xrefName(l) + ' · ' + l.site + (l.provenance ? ' — ' + l.provenance : '')"></a>
+              </template>
+            </div>
+          </div>
+        </template>
+        <template x-if="currentXRef.uses_theme?.length">
+          <div class="xref-group">
+            <h4 @click="toggleXRef('uses_theme')" x-text="(isXRefCollapsed('uses_theme')?'▶ ':'▼ ')+'Uses theme'"></h4>
+            <div x-show="!isXRefCollapsed('uses_theme')">
+              <template x-for="t in currentXRef.uses_theme" :key="xrefKey(t)">
+                <a class="xref-link" href="#" data-theme-use @click.prevent="navigateXRef('ThemeCatalog',t)"
+                   x-text="xrefName(t) + (t.provenance ? ' — ' + t.provenance : '')"></a>
+              </template>
+            </div>
+          </div>
+        </template>
+        <template x-if="currentXRef.used_by_layouts?.length">
+          <div class="xref-group">
+            <h4 @click="toggleXRef('used_by_layouts')" x-text="(isXRefCollapsed('used_by_layouts')?'▶ ':'▼ ')+'Used by layouts'"></h4>
+            <div x-show="!isXRefCollapsed('used_by_layouts')">
+              <template x-for="l in currentXRef.used_by_layouts" :key="xrefKey(l)">
+                <a class="xref-link" href="#" data-theme-user @click.prevent="navigateXRef('LayoutCatalog',l)"
+                   x-text="xrefName(l) + (l.provenance ? ' — ' + l.provenance : '')"></a>
               </template>
             </div>
           </div>
@@ -728,6 +792,8 @@
       <div id="detail-main" x-show="currentItem">
         <div id="detail-header">
           <h2 id="detail-title" tabindex="-1" x-text="relHeaderText"></h2>
+          <span class="fs-count" id="fs-count" x-show="!!currentItemData?.fs_parts"
+                x-text="(currentItemData?.fs_count || 0) + ' settings'"></span>
         </div>
         <div id="detail-body">
           <div id="detail-code">
@@ -744,10 +810,6 @@
                       x-show="currentSection==='LayoutCatalog' && !!currentItemData?.objects"
                       :class="{active: detailTab==='objects'}"
                       @click="detailTab='objects'">Objects</button>
-              <button class="dtab"
-                      x-show="currentSection==='LayoutCatalog' && !!currentItemData?.wireframe"
-                      :class="{active: detailTab==='wireframe'}"
-                      @click="detailTab='wireframe'">Wireframe</button>
             </div>
             <!-- The map (packet 1448). The toolbar's layout doesn't depend on whether anything has been moved: Reset keeps
                  its room while hidden, so a first drag can't shift the canvas under the pointer. -->
@@ -889,7 +951,27 @@
                 </div>
               </template>
             </div>
-            <div x-show="(detailTab==='rendered' && !graphActive) || (detailTab==='wireframe' && currentSection!=='LayoutCatalog')">
+            <div x-show="detailTab==='rendered' && !graphActive && !ldRendered">
+              <!-- Asset Catalog (packet 1478). The image comes first. It is decoded automatically, but only
+                   for the current asset while Rendered is the tab (assetRenderKey); Tree, Attributes and Raw
+                   never decode, and leaving revokes the blob. The stream is chosen by its signature and
+                   shown in an inert <img>; PDF is identified, never rendered. Raw keeps the source as is. -->
+              <template x-if="currentItemData?.asset">
+                <div class="asset-panel" id="asset-panel">
+                  <template x-if="assetPreview.url">
+                    <div class="asset-preview" id="asset-preview">
+                      <img :src="assetPreview.url" :alt="'Image of ' + currentDisplayName"
+                           :class="{'asset-pixelated': assetPreview.scale > 1}"
+                           :style="assetPreview.w ? ('width:' + assetPreview.w + 'px') : ''"
+                           @load="assetImgLoaded($event.target)" @error="assetImgFailed()"
+                           referrerpolicy="no-referrer" decoding="async" draggable="false">
+                    </div>
+                  </template>
+                  <div class="asset-preview-msg" id="asset-preview-dims" x-show="assetPreview.url && assetPreview.dims" x-text="assetPreview.dims"></div>
+                  <div class="asset-preview-msg" id="asset-preview-msg" role="status" x-text="assetPreview.msg"></div>
+                  <div class="asset-usage" id="asset-usage" x-text="assetUsageText"></div>
+                </div>
+              </template>
               <div x-show="currentSteps" class="steps-list">
                 <template x-for="(step, si) in (currentSteps || [])" :key="si">
                   <div x-show="isStepVisible(si)" class="step-row"
@@ -942,8 +1024,26 @@
                   </div>
                 </template>
               </div>
-              <pre x-show="!currentSteps" x-html="currentBodyHtml"
+              <!-- File Settings (packet 1478): one item per file, one section per setting; each setting keeps its
+                   own id underneath, and a link to one opens here at that setting. -->
+              <template x-if="currentItemData?.fs_parts">
+                <div class="fs-parts" id="fs-parts">
+                  <div class="fs-context" id="fs-context" role="status" x-show="fsPart >= 0"
+                       x-text="fsPart >= 0 ? 'Opened at “' + currentItemData.fs_parts[fsPart].title + '” — this file’s settings are shown together; that setting is highlighted.' : ''"></div>
+                  <template x-for="(p, pi) in currentItemData.fs_parts" :key="p.id">
+                    <section class="fs-part" :id="'fs-part-' + pi" :data-fs-part="p.id" :class="{'fs-part-active': fsPart === pi}">
+                      <h3 class="fs-part-title" x-text="p.title"></h3>
+                      <pre class="fs-part-body" x-text="p.body"></pre>
+                    </section>
+                  </template>
+                </div>
+              </template>
+              <pre x-show="!currentSteps && !currentItemData?.fs_parts" x-html="currentBodyHtml"
                    :class="currentSection==='CustomFunctionsCatalog' ? 'calc-body' : ''"></pre>
+              <div class="step-long-toolbar" x-show="!currentSteps && !currentItemData?.fs_parts && currentBodyClip.clipped">
+                <span x-text="bodyComplete ? 'Complete text shown' : 'Long text is shortened here; search and Diff use all of it'"></span>
+                <span class="step-long-actions"><button type="button" @click="bodyComplete=!bodyComplete" x-text="bodyComplete ? 'Shorten' : 'Show complete text'"></button></span>
+              </div>
               <template x-if="(currentItemData?.field_calcs||[]).length">
                 <div class="field-calcs">
                   <template x-for="fc in (currentItemData.field_calcs||[])" :key="fc.label">
@@ -958,33 +1058,41 @@
                 </div>
               </template>
             </div>
-            <div x-show="detailTab==='tree'">
-              <template x-if="currentXmlSources.length > 1">
-                <div class="src-pill-bar">
-                  <template x-for="(src, si) in currentXmlSources" :key="si">
-                    <button type="button" class="src-pill" :class="{active: rawSourceIdx===si}"
-                            @click="rawSourceIdx=si" x-text="src.catalog"></button>
-                  </template>
-                </div>
-              </template>
-              <div x-html="currentXmlHtml"></div>
-            </div>
-            <div x-show="detailTab==='attrs'" x-html="currentAttrsHtml"></div>
-            <div x-show="detailTab==='raw'">
-              <template x-if="currentXmlSources.length > 1">
-                <div class="src-pill-bar">
-                  <template x-for="(src, si) in currentXmlSources" :key="si">
-                    <button type="button" class="src-pill" :class="{active: rawSourceIdx===si}"
-                            @click="rawSourceIdx=si" x-text="src.catalog"></button>
-                  </template>
-                </div>
-              </template>
-              <pre x-text="currentSelectedXml || '(no XML available)'"></pre>
-            </div>
+            <!-- x-if, not x-show: a hidden x-show pane still parses and inserts the full XML on every
+                 item change. Only the active tab's pane exists. -->
+            <template x-if="detailTab==='tree'">
+              <div>
+                <template x-if="currentXmlSources.length > 1 && !currentItemData?.fs_parts">
+                  <div class="src-pill-bar">
+                    <template x-for="(src, si) in currentXmlSources" :key="si">
+                      <button type="button" class="src-pill" :class="{active: rawSourceIdx===si}"
+                              @click="rawSourceIdx=si" x-text="src.catalog"></button>
+                    </template>
+                  </div>
+                </template>
+                <div x-html="currentXmlHtml"></div>
+              </div>
+            </template>
+            <template x-if="detailTab==='attrs'">
+              <div x-html="currentAttrsHtml"></div>
+            </template>
+            <template x-if="detailTab==='raw'">
+              <div>
+                <template x-if="currentXmlSources.length > 1 && !currentItemData?.fs_parts">
+                  <div class="src-pill-bar">
+                    <template x-for="(src, si) in currentXmlSources" :key="si">
+                      <button type="button" class="src-pill" :class="{active: rawSourceIdx===si}"
+                              @click="rawSourceIdx=si" x-text="src.catalog"></button>
+                    </template>
+                  </div>
+                </template>
+                <pre x-text="currentSelectedXml || '(no XML available)'"></pre>
+              </div>
+            </template>
             <div x-show="detailTab==='objects' && currentSection==='LayoutCatalog'">
               <div class="obj-inv-head" x-text="(currentItemData?.objects||[]).length + ' objects · document order = stacking (top draws in front)'"></div>
               <table class="obj-inv">
-                <thead><tr><th>#</th><th>Type</th><th>Bound to</th><th>Label</th><th>Format</th><th>Behavior</th></tr></thead>
+                <thead><tr><th>#</th><th>Type</th><th>Bound to</th><th>Label</th><th>Format</th><th>Behavior</th><th>Image</th></tr></thead>
                 <tbody>
                   <template x-for="(o, oi) in (currentItemData?.objects||[])" :key="oi">
                     <tr>
@@ -1015,22 +1123,175 @@
                         <span x-show="o.options && !(o.anchors||[]).length" class="obj-badge obj-opts"
                               :title="'FM per-object options bitmask (non-anchor flags): '+(o.options||0)">opts</span>
                       </td>
+                      <td class="obj-img">
+                        <template x-if="o.inline_images">
+                          <button type="button" class="src-pill" data-obj-show-image :data-obj-z="o.z ?? oi"
+                                  :class="{active: objImage.z === (o.z ?? oi)}"
+                                  :aria-pressed="(objImage.z === (o.z ?? oi)) ? 'true' : 'false'"
+                                  @click="showObjectImage(o, o.z ?? oi, 1)"
+                                  x-text="o.inline_images > 1 ? ('Show image (' + o.inline_images + ')') : 'Show image'"></button>
+                        </template>
+                      </td>
                     </tr>
                   </template>
                 </tbody>
               </table>
+              <template x-if="objImage.key">
+                <div class="asset-panel obj-image-panel" id="obj-image-panel" role="region" aria-label="Object image">
+                  <div class="obj-image-head">
+                    <strong id="obj-image-title" x-text="objImage.title"></strong>
+                    <template x-for="k in objImage.of" :key="k">
+                      <button type="button" class="src-pill" data-obj-image-pick x-show="objImage.of > 1"
+                              :class="{active: objImage.k === k}" :aria-pressed="objImage.k === k ? 'true' : 'false'"
+                              @click="showObjectImage(objImage.obj, objImage.z, k, true)" x-text="'Image ' + k"></button>
+                    </template>
+                    <button type="button" class="src-pill" id="obj-image-close" @click="closeObjectImageByUser()">Close</button>
+                  </div>
+                  <template x-if="objImage.url">
+                    <div class="asset-preview" id="obj-image">
+                      <img :src="objImage.url" :alt="objImage.title"
+                           :class="{'asset-pixelated': objImage.scale > 1}"
+                           :style="objImage.w ? ('width:' + objImage.w + 'px') : ''"
+                           @load="objImageLoaded($event.target)" @error="objImageFailed()"
+                           referrerpolicy="no-referrer" decoding="async" draggable="false">
+                    </div>
+                  </template>
+                  <div class="asset-preview-msg" id="obj-image-dims" x-show="objImage.url && objImage.dims" x-text="objImage.dims"></div>
+                  <div class="asset-preview-msg" id="obj-image-msg" role="status" x-text="objImage.msg"></div>
+                </div>
+              </template>
             </div>
-            <div x-show="detailTab==='wireframe' && currentSection==='LayoutCatalog'">
-              <div id="wf-toolbar">
-                <template x-for="t in wfObjectTypes" :key="t">
-                  <span class="wf-tog" :class="wfHiddenTypes[t] ? 'wf-off' : ''"
-                        @click="wfToggleType(t)">
-                    <span class="wf-swatch" :style="'background:'+wfTypeColor(t)"></span>
-                    <span x-text="t"></span>
-                  </span>
-                </template>
-              </div>
-              <div id="wf-svg-wrap" x-html="wfSvgHtml"></div>
+            <!-- A real layout's Rendered tab is its design view (packet 1478); the old 'wireframe' state key is
+                 normalised to 'rendered', so saved and linked views open here. -->
+            <div id="ld-view" x-show="detailTab==='rendered' && ldRendered">
+              <template x-if="ldScene && ldScene.error">
+                <div class="ld-note" id="ld-error" x-text="ldScene.error"></div>
+              </template>
+              <template x-if="ldScene && !ldScene.error">
+                <div>
+                  <div class="ld-head">
+                    <span class="ld-mode">Layout mode · design view — not a FileMaker rendering; nothing is evaluated</span>
+                    <span id="ld-theme" class="ld-theme" :class="'ld-theme-' + ldScene.theme.status" x-text="ldScene.theme.msg"></span>
+                    <span id="ld-nowidth" class="ld-theme-missing" x-show="!ldScene.width">This layout's source has no usable width, so its page and parts are not drawn; objects are shown at their own positions.</span>
+                    <span id="ld-elevated" class="ld-theme-missing" role="status" x-show="ldSelObj && ldSelObj.abs"
+                          x-text="ldSelObj ? '#' + ldSelObj.z + ' ' + ldSelObj.type + ' is drawn in front while selected (with anything nested in it) — a temporary view; the source paint order is unchanged.' : ''"></span>
+                    <button type="button" class="src-pill" id="ld-clear-sel" x-show="ldSel >= 0" @click="ldClearSelection()">Clear selection</button>
+                    <span id="ld-clipped" class="ld-theme-missing" x-show="ldScene.clipped">The drawing is clipped to 40,000 pt; objects beyond it remain listed and inspectable.</span>
+                    <span id="ld-images" class="ld-mode" role="status" x-show="ldImg.key === ldKey && ldImg.summary" x-text="ldImg.summary"></span>
+                    <span class="ld-mode">Text uses fonts installed on this computer with a generic fallback, wrapped and clipped to each object's Bounds — not pixel-identical to FileMaker.</span>
+                  </div>
+                  <div id="ld-canvas" class="ld-canvas" x-html="ldSvg" @click="ldClick($event)" @keydown="ldTabKey($event)"></div>
+                  <div class="ld-split">
+                    <div class="ld-list-col">
+                    <div class="ld-note" id="ld-order-note">Listed in paint order: backmost at the top, frontmost at the bottom.</div>
+                    <div class="ld-layers" id="ld-layers" role="list" aria-label="Page, parts and objects in paint order, backmost first">
+                      <template x-for="r in ldRows" :key="r.key">
+                        <div role="listitem" :class="'ld-row ld-row-' + r.kind">
+                          <template x-if="r.kind !== 'obj'"><span class="ld-row-label" x-text="r.label"></span></template>
+                          <template x-if="r.kind === 'obj'">
+                            <button type="button" class="ld-pick" :data-ld-z="r.z" :style="'padding-left:' + (0.4 + r.depth * 0.9) + 'rem'"
+                                    :class="{active: ldSel === r.z, 'ld-pick-off': !r.shown}" @click="ldSelect(r.z)"
+                                    :aria-pressed="ldSel === r.z ? 'true' : 'false'">
+                              <span class="ld-z" x-text="'#' + r.z"></span>
+                              <span x-text="r.label"></span>
+                              <span class="ld-tag" x-show="r.note" x-text="r.note"></span>
+                            </button>
+                          </template>
+                        </div>
+                      </template>
+                    </div>
+                    </div>
+                    <div class="ld-inspect" id="ld-inspect">
+                      <template x-if="!ldSelObj"><div class="ld-note">Select an object on the layout or in the list to inspect its source and style.</div></template>
+                      <template x-if="ldSelObj">
+                        <div>
+                          <div class="ld-ins-title" x-text="'#' + ldSelObj.z + ' · ' + ldSelObj.type + (ldSelObj.name ? ' “' + ldSelObj.name + '”' : '')"></div>
+                          <dl class="ld-dl">
+                            <dt>Source id</dt><dd x-text="ldSelObj.id || '—'"></dd>
+                            <dt>Bounds (source)</dt><dd x-text="ldSelObj.raw ? [ldSelObj.raw.top, ldSelObj.raw.left, ldSelObj.raw.bottom, ldSelObj.raw.right].join(', ') + ' (top, left, bottom, right)' : 'none'"></dd>
+                            <dt>Position</dt><dd id="ld-ins-frame" x-text="(ldSelObj.abs ? [ldSelObj.abs.top, ldSelObj.abs.left, ldSelObj.abs.bottom, ldSelObj.abs.right].join(', ') + ' — ' : '') + ldSelObj.frameNote"></dd>
+                            <template x-if="ldSelObj.panel"><dt>Panel</dt></template>
+                            <template x-if="ldSelObj.panel"><dd x-text="'Panel ' + (ldSelObj.panel.index + 1) + ' of ' + ldSelObj.panel.count + ' in #' + ldSelObj.panel.ctrl + ' — the shown panel is a view choice, not a runtime front tab'"></dd></template>
+                            <template x-if="ldSelObj.tabs"><dt>Tab headers</dt></template>
+                            <template x-if="ldSelObj.tabs"><dd id="ld-ins-tabs">
+                              <div class="ld-note" x-text="ldSelObj.tabs.note"></div>
+                              <template x-for="hd in (ldSelObj.tabs.headers || [])" :key="hd.panelZ">
+                                <div x-text="'Tab ' + (hd.idx + 1) + ' → panel #' + hd.panelZ + ': ' + (hd.label !== null ? '“' + hd.label + '”' : 'calculated label, not evaluated: ' + hd.calc)
+                                  + ' · absolute ' + hd.absolute + ', size ' + hd.size + (hd.unread.length ? ' · not read (drawn as none): ' + hd.unread.join('; ') : '')"></div>
+                              </template>
+                            </dd></template>
+                            <template x-if="ldSelObj.barEdges"><dt>Bar edges</dt></template>
+                            <template x-if="ldSelObj.barEdges"><dd id="ld-ins-bar" x-text="ldSelObj.barEdges.join('; ')"></dd></template>
+                            <template x-if="ldSelObj.hide"><dt>Hide</dt></template>
+                            <template x-if="ldSelObj.hide"><dd>Has a hide condition — shown here; the formula is not evaluated.</dd></template>
+                            <template x-if="ldSelObj.badges.badges.length || ldSelObj.badges.notes.length"><dt>Badges</dt></template>
+                            <template x-if="ldSelObj.badges.badges.length || ldSelObj.badges.notes.length"><dd id="ld-ins-badges">
+                              <ul class="ld-badge-list">
+                                <template x-for="(b, bi) in ldSelObj.badges.badges" :key="'b' + bi">
+                                  <li :data-ins-badge="b.key"><span class="ld-badge-chip" x-html="cfmBadgeIcon(b.key)"></span> <strong x-text="b.label"></strong> — <span x-text="b.detail"></span></li>
+                                </template>
+                              </ul>
+                              <template x-for="(n, ni) in ldSelObj.badges.notes" :key="'n' + ni"><div class="ld-note" x-text="n"></div></template>
+                            </dd></template>
+                            <template x-if="ldSelObj.rep"><dt>Repetitions</dt></template>
+                            <template x-if="ldSelObj.rep"><dd id="ld-ins-rep" :class="ldSelObj.rep.verified ? '' : 'ld-warn'" x-text="ldSelObj.rep.note"></dd></template>
+                            <dt>Theme class</dt><dd x-text="(ldSelObj.classes[0] || 'not established') + (ldSelObj.style.styleName ? ' · style “' + ldSelObj.style.styleName + '”' : '')"></dd>
+                            <template x-if="ldSelObj.style.notes.length"><dt>Unknown</dt></template>
+                            <template x-if="ldSelObj.style.notes.length"><dd class="ld-warn" x-text="ldSelObj.style.notes.join('; ') + ' — only local declarations are applied.'"></dd></template>
+                            <template x-if="ldSelObj.text"><dt>Text</dt></template>
+                            <template x-if="ldSelObj.text"><dd id="ld-ins-text">
+                              <pre class="ld-text-src" x-text="ldSelObj.text.text || '(empty)'"></pre>
+                              <div class="ld-note" x-text="ldSelObj.text.text.length + ' characters · ' + ldSelObj.text.runCount + ' character style run(s)' + (ldSelObj.text.runCount ? ', ' + ldSelObj.text.runs.length + ' applied' : '')"></div>
+                              <template x-for="n in ldSelObj.text.notes" :key="n"><div class="ld-warn" x-text="n"></div></template>
+                              <template x-for="r in ldSelRuns" :key="r.key">
+                                <div class="ld-note ld-run"><code x-text="JSON.stringify(r.text.length > 40 ? r.text.slice(0, 40) + '…' : r.text)"></code>
+                                  <span x-text="' — ' + r.applied + (r.src ? ' (source: ' + r.src + ')' : '')"></span></div>
+                              </template>
+                            </dd></template>
+                            <template x-if="ldSelObj.images.length"><dt>Images</dt></template>
+                            <template x-if="ldSelObj.images.length"><dd id="ld-ins-images">
+                              <template x-for="im in ldSelImages" :key="im.key">
+                                <div class="ld-img-site">
+                                  <div x-text="im.role + ' · ' + im.where"></div>
+                                  <template x-if="im.itemId"><a class="xref-link" href="#" data-ld-asset @click.prevent="navigateTo('LibraryCatalog', im.itemId)" x-text="'Asset: ' + im.name"></a></template>
+                                  <div class="ld-note" x-text="im.msg"></div>
+                                </div>
+                              </template>
+                            </dd></template>
+                          </dl>
+                          <table class="ld-props" id="ld-props">
+                            <thead><tr><th>Property</th><th>Value</th><th>From</th></tr></thead>
+                            <tbody>
+                              <template x-for="p in ldSelProps" :key="p.key">
+                                <tr :class="p.applied ? '' : 'ld-kept'">
+                                  <td x-text="p.prop"></td><td x-text="p.raw"></td>
+                                  <td x-text="(p.applied ? '' : 'kept as source · ') + p.source + ' ' + p.selector"></td>
+                                </tr>
+                              </template>
+                            </tbody>
+                          </table>
+                          <template x-if="ldSelOther.length">
+                            <details class="ld-other"><summary x-text="ldSelOther.length + ' other state / sub-part rule(s) (not drawn)'"></summary>
+                              <template x-for="r in ldSelOther" :key="r.key">
+                                <div class="ld-rule"><code x-text="r.source + ' · ' + r.selector"></code><pre x-text="r.text"></pre></div>
+                              </template>
+                            </details>
+                          </template>
+                          <button type="button" class="src-pill" id="ld-show-xml" @click="ldShowXml()"
+                                  :aria-pressed="ldXml.z === ldSelObj.z ? 'true' : 'false'">Show object XML</button>
+                          <button type="button" class="src-pill" @click="detailTab='objects'">Open in Objects</button>
+                          <template x-if="ldXml.key">
+                            <div class="ld-xml" role="region" aria-label="Object source">
+                              <div class="ld-note" x-text="ldXml.msg"></div>
+                              <pre id="ld-xml" x-show="ldXml.text" x-text="ldXml.text"></pre>
+                            </div>
+                          </template>
+                        </div>
+                      </template>
+                    </div>
+                  </div>
+                </div>
+              </template>
             </div>
           </div>
         </div>
@@ -1111,6 +1372,20 @@
             <span><span x-text="(currentFileObj.metadata?.app_version || '—') + ' · '"></span><time x-cfm-time="currentFileObj.metadata?.generated_at_utc || currentFileObj.metadata?.generated_at || ''"></time></span>
           </div>
           <div class="about-sep"></div>
+          <div class="about-section" x-show="!!(currentFileObj.about.schema_compatibility||{}).notice">
+            <div class="about-lbl">Schema compatibility</div>
+            <div class="about-tags">
+              <span class="about-tag about-tag-warn" x-text="(currentFileObj.about.schema_compatibility||{}).notice"></span>
+            </div>
+          </div>
+          <div class="about-section" x-show="(currentFileObj.about.projection_limits||[]).length">
+            <div class="about-lbl">Kept in XML, not rendered</div>
+            <div class="about-tags">
+              <template x-for="s in (currentFileObj.about.projection_limits||[])" :key="s">
+                <span class="about-tag" x-text="s"></span>
+              </template>
+            </div>
+          </div>
           <div class="about-section" x-show="(currentFileObj.about.sections_present||[]).length">
             <div class="about-lbl">Sections present</div>
             <div class="about-tags">
@@ -1188,10 +1463,349 @@
   </div>
 </div>
 
-<script>__CORPUSFM_FUSE_JS__</script>
+<!-- Fuse.js 7.5 ships no browser-global build. Its unmodified CommonJS file runs inside this scope, so
+     its top-level bindings stay local and a page-level `module`/`exports` can never be read or written. -->
+<script>(function(module){
+__CORPUSFM_FUSE_JS__
+;window.Fuse=module.exports;})({exports:{}});</script>
 <script>
 var appData = __CORPUSFM_DATA_JSON__;
 var _SAVE_TPL_B64 = "__CORPUSFM_SAVE_TPL_B64__";
+// Layout design view images (packet 1478): ephemeral, outside appData and Alpine.
+var CFM_LD_IMG_EACH = 16 * 1024 * 1024, CFM_LD_IMG_TOTAL = 96 * 1024 * 1024, CFM_LD_IMG_PIXELS = 40 * 1000 * 1000, CFM_LD_IMG_COUNT = 600;
+// Decoded pixels the shown images of one layout may hold together (unique sources; released with them).
+var CFM_LD_IMG_PIXELS_TOTAL = 80 * 1000 * 1000;
+var _cfmLdImg = { key: '', token: 0, cache: new Map(), total: 0, pixels: 0 };
+var _cfmLdAssets = { file: -1, obj: null, map: null };
+// A blob URL is drawn only once the browser has actually decoded it: a valid signature does not make
+// the rest of the data decodable (a truncated PNG or JPEG). Bounded, so a stuck decode never hangs a view.
+var CFM_LD_IMG_DECODE_MS = 5000;
+function cfmConfirmDecode(url, ms) {
+  var img = new Image();
+  var done = img.decode ? (img.src = url, img.decode().then(function () { return true; }, function () { return false; }))
+    : new Promise(function (res) { img.onload = function () { res(true); }; img.onerror = function () { res(false); }; img.src = url; });
+  var timer;
+  var late = new Promise(function (res) { timer = setTimeout(function () { res(false); }, ms); });
+  return Promise.race([done, late]).then(function (ok) {
+    clearTimeout(timer);
+    var r = { ok: ok, w: ok ? img.naturalWidth : 0, h: ok ? img.naturalHeight : 0 };
+    img.src = '';
+    return r;
+  });
+}
+function cfmLdImgReset() {
+  _cfmLdImg.cache.forEach(function (v) { if (v.url) URL.revokeObjectURL(v.url); });
+  _cfmLdImg.cache = new Map(); _cfmLdImg.total = 0; _cfmLdImg.pixels = 0; _cfmLdImg.key = '';
+}
+
+// ── Asset Catalog preview (packet 1478) ─────────────────────────────────────────────────────────
+// Called only on an explicit Preview. Reads the payload stream out of the item's own source XML,
+// decodes it, and returns a blob: URL for an <img>. An SVG is parsed and rebuilt from an allowlist
+// of drawing elements with local-only references: no script, event handler, foreignObject, link,
+// animation, embedded image, style attribute or sheet, processing instruction, or any URL that
+// leaves the document survives — and the
+// result is still shown only in image context, where a browser runs no script and fetches nothing.
+var CFM_SVG_NS = 'http://www.w3.org/2000/svg', CFM_XLINK_NS = 'http://www.w3.org/1999/xlink';
+var CFM_SVG_ALLOWED = new Set(['svg','g','defs','title','desc','metadata','path','rect','circle',
+  'ellipse','line','polyline','polygon','linearGradient','radialGradient','stop','clipPath','mask',
+  'pattern','symbol','use']);
+// Attribute NAMES that may survive — geometry and presentation only. `style` is never kept: CSS has
+// escapes, comments and functions a value check cannot reason about, and none of the 62 SVG assets
+// measured in a real export uses it.
+var CFM_SVG_ATTRS = new Set(['id','class','version','viewBox','preserveAspectRatio','width','height',
+  'x','y','x1','y1','x2','y2','cx','cy','r','rx','ry','fx','fy','d','points','transform','offset',
+  'fill','fill-rule','fill-opacity','stroke','stroke-width','stroke-linecap','stroke-linejoin',
+  'stroke-miterlimit','stroke-dasharray','stroke-dashoffset','stroke-opacity','opacity','stop-color',
+  'stop-opacity','clip-path','clip-rule','mask','gradientUnits','gradientTransform','spreadMethod',
+  'patternUnits','patternContentUnits','patternTransform','clipPathUnits','maskUnits',
+  'maskContentUnits','display','visibility','enable-background','href','space']);
+// A kept value is plain: no CSS escape, comment, quote, angle bracket or scheme, and any url() is a
+// local fragment (`url(#id)`) only. `\72l(` / `u&#x72;l(` style tricks contain a backslash or decode
+// to a literal `url(` before this check sees the value, so both are caught.
+function _cfmSafeValue(name, v) {
+  if (/[\\<>"'`]|\/\*|\*\/|@|:\s*\/\/|javascript:|data:/i.test(v)) return false;
+  if (name === 'href') return /^#[A-Za-z_][\w.\-]*$/.test(v.trim());
+  var stripped = v.replace(/url\(\s*#[A-Za-z_][\w.\-]*\s*\)/gi, '');
+  return !/url\s*\(|expression\s*\(/i.test(stripped);
+}
+function cfmSanitizeSvg(text) {
+  var doc = new DOMParser().parseFromString(text, 'image/svg+xml');
+  var root = doc.documentElement;
+  if (doc.getElementsByTagName('parsererror').length || !root || root.namespaceURI !== CFM_SVG_NS
+      || root.localName !== 'svg')
+    return { svg: null, removed: [], reason: 'the SVG does not parse as an <svg> document' };
+  var removed = [];
+  (function walk(el) {
+    Array.prototype.slice.call(el.attributes).forEach(function(a) {
+      var ns = a.namespaceURI, nm = a.localName;
+      var nsOk = ns === null || (ns === CFM_XLINK_NS && nm === 'href')
+        || (ns === 'http://www.w3.org/XML/1998/namespace' && nm === 'space')
+        || (ns === 'http://www.w3.org/2000/xmlns/');
+      var ok = ns === 'http://www.w3.org/2000/xmlns/'
+        ? (a.value === CFM_SVG_NS || a.value === CFM_XLINK_NS)
+        : nsOk && CFM_SVG_ATTRS.has(nm) && _cfmSafeValue(nm, a.value);
+      if (!ok) { removed.push('@' + a.name); el.removeAttributeNode(a); }
+    });
+    // childNodes, not children: processing instructions and comments inside the document are
+    // dropped too (a nested <?xml-stylesheet?> would otherwise survive serialization).
+    Array.prototype.slice.call(el.childNodes).forEach(function(c) {
+      if (c.nodeType === 1) {
+        if (c.namespaceURI === CFM_SVG_NS && CFM_SVG_ALLOWED.has(c.localName)) walk(c);
+        else { removed.push('<' + c.nodeName + '>'); c.remove(); }
+      } else if (c.nodeType !== 3) {
+        removed.push(c.nodeType === 7 ? '<?' + c.nodeName + '?>' : '#' + c.nodeName.replace('#', ''));
+        c.remove();
+      }
+    });
+  })(root);
+  return { svg: new XMLSerializer().serializeToString(root), removed: removed, reason: '' };
+}
+// Stream text → bytes. `limit` decodes only a short prefix (enough to read a signature/header), so
+// sniffing a candidate never decodes its whole payload; only the chosen stream is decoded in full.
+function _cfmStreamBytes(stream, limit) {
+  var raw = stream.textContent || '', enc = stream.getAttribute('type');
+  var t = (limit ? raw.slice(0, limit * 2 + 256) : raw).replace(/\s+/g, '');
+  if (enc === 'Base64') {
+    if (limit) t = t.slice(0, Math.ceil(limit / 3) * 4).replace(/=+$/, '');
+    if (limit) t = t.slice(0, t.length - (t.length % 4));
+    var bin = atob(t), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  if (enc === 'Hex') {
+    if (limit) t = t.slice(0, limit * 2);
+    if (!/^([0-9a-fA-F]{2})*$/.test(t)) throw new Error('the Hex text is malformed');
+    var hx = new Uint8Array(t.length / 2);
+    for (var j = 0; j < hx.length; j++) hx[j] = parseInt(t.substr(j * 2, 2), 16);
+    return hx;
+  }
+  throw new Error('unsupported stream encoding ' + JSON.stringify(enc));
+}
+// Streams FileMaker uses for metadata, not image data (measured: MAIN, FNAM, SIZE, DPI_, FORK, GLPH).
+var CFM_ASSET_META_STREAMS = new Set(['MAIN', 'FNAM', 'SIZE', 'DPI_', 'FORK', 'GLPH']);
+var CFM_SIG_LABEL = { png: 'PNG', jpeg: 'JPEG', bmp: 'BMP', svg: 'SVG', pdf: 'PDF' };
+var CFM_SIG_MIME = { png: 'image/png', jpeg: 'image/jpeg', bmp: 'image/bmp', svg: 'image/svg+xml' };
+function _u16(b, o) { return b[o] | (b[o + 1] << 8); }
+function _u32(b, o) { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24)) >>> 0; }
+function _i32(b, o) { return b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24); }
+// What the bytes ARE, from their signature only — never from a stream name or a file name.
+// `total` is the full byte length when known (full decode), else null (prefix sniff).
+function cfmSniffImage(b, total) {
+  var n = total == null ? null : total;
+  if (b.length >= 24 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47 && b[4] === 0x0D
+      && b[5] === 0x0A && b[6] === 0x1A && b[7] === 0x0A) {
+    if (String.fromCharCode(b[12], b[13], b[14], b[15]) !== 'IHDR') return { kind: '', why: 'PNG signature without an IHDR header' };
+    return { kind: 'png' };
+  }
+  if (b.length >= 4 && b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF) {
+    if (b[3] < 0xC0 || b[3] === 0xFF) return { kind: '', why: 'JPEG start marker not followed by a segment marker' };
+    if (n != null && !(b[n - 2] === 0xFF && b[n - 1] === 0xD9)) return { kind: '', why: 'JPEG data has no end-of-image marker' };
+    return { kind: 'jpeg' };
+  }
+  if (b.length >= 2 && b[0] === 0x42 && b[1] === 0x4D) {
+    if (b.length < 30) return { kind: '', why: 'BMP header is truncated' };
+    var size = _u32(b, 2), off = _u32(b, 10), dib = _u32(b, 14);
+    if ([12, 40, 52, 56, 108, 124].indexOf(dib) < 0) return { kind: '', why: 'BMP header size ' + dib + ' is not a known BMP header' };
+    var w = dib === 12 ? _u16(b, 18) : _i32(b, 18), h = dib === 12 ? _u16(b, 20) : _i32(b, 22);
+    var planes = dib === 12 ? _u16(b, 22) : _u16(b, 26), bpp = dib === 12 ? _u16(b, 24) : _u16(b, 28);
+    if (planes !== 1 || [1, 4, 8, 16, 24, 32].indexOf(bpp) < 0 || w <= 0 || h === 0)
+      return { kind: '', why: 'BMP header is not valid (' + w + '×' + h + ', ' + bpp + ' bpp, ' + planes + ' plane(s))' };
+    if (off < 14 + dib) return { kind: '', why: 'BMP pixel offset lies inside its header' };
+    if (n != null && (off >= n || (size && size > n))) return { kind: '', why: 'BMP data is shorter than its header declares' };
+    return { kind: 'bmp', size: w + ' × ' + Math.abs(h) };
+  }
+  if (b.length >= 5 && String.fromCharCode(b[0], b[1], b[2], b[3], b[4]) === '%PDF-') return { kind: 'pdf' };
+  var i = (b[0] === 0xEF && b[1] === 0xBB && b[2] === 0xBF) ? 3 : 0;
+  while (i < b.length && (b[i] === 0x20 || b[i] === 0x09 || b[i] === 0x0A || b[i] === 0x0D)) i++;
+  if (i < b.length && b[i] === 0x3C) return { kind: 'svg?' };
+  return { kind: '', why: 'unrecognised data' };
+}
+// Decoded size of a stream from its encoded text length alone, before any decode.
+function _cfmDecodedEstimate(s) {
+  var n = (s.textContent || '').length;
+  return s.getAttribute('type') === 'Hex' ? Math.floor(n / 2) : Math.floor(n * 3 / 4);
+}
+// Pixel dimensions from the image header (PNG IHDR, BMP header, JPEG SOF marker); null when not read.
+function cfmImageDims(b, kind) {
+  if (kind === 'png' && b.length >= 24)
+    return { w: ((b[16] << 24) | (b[17] << 16) | (b[18] << 8) | b[19]) >>> 0, h: ((b[20] << 24) | (b[21] << 16) | (b[22] << 8) | b[23]) >>> 0 };
+  if (kind === 'bmp' && b.length >= 26) {
+    var dib = _u32(b, 14);
+    return dib === 12 ? { w: _u16(b, 18), h: _u16(b, 20) } : { w: Math.abs(_i32(b, 18)), h: Math.abs(_i32(b, 22)) };
+  }
+  if (kind === 'jpeg') {
+    for (var i = 2; i + 9 < b.length;) {
+      if (b[i] !== 0xFF) return null;
+      var m = b[i + 1];
+      if (m === 0xD8 || m === 0x01 || (m >= 0xD0 && m <= 0xD7) || m === 0xFF) { i += m === 0xFF ? 1 : 2; continue; }
+      if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC)
+        return { w: (b[i + 7] << 8) | b[i + 8], h: (b[i + 5] << 8) | b[i + 6] };
+      i += 2 + ((b[i + 2] << 8) | b[i + 3]);
+    }
+  }
+  return null;
+}
+// Icon colour for an already-sanitized SVG: FileMaker's monochrome icon shapes carry class `fm_fill`.
+// Such a shape WITHOUT its own fill takes the colour; a shape's own fill (multicolour paint) is kept, and
+// `currentColor` resolves to it. Nothing else is touched; the stored source is unchanged.
+// The File Settings item's wrapper document: <FileSettings> with one <Setting> per stored fragment, in
+// order (id, title and origin as escaped attributes), each fragment's own XML inside, unaltered. Built on
+// demand for the page's current item and kept only in this per-page cache.
+var _cfmFsXml = { key: '', xml: '' };
+function _cfmAttr(v) { return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;').replace(/\n/g, '&#10;'); }
+function cfmFileSettingsXml(fileIdx, item, data, fileName) {
+  var key = fileIdx + '\u0000' + item;
+  if (_cfmFsXml.key === key) return _cfmFsXml.xml;
+  var parts = data.fs_parts || [], srcs = data.xml_sources || [], out = [];
+  out.push('<FileSettings' + (fileName ? ' file="' + _cfmAttr(fileName) + '"' : '') + ' settings="' + parts.length + '">');
+  srcs.forEach(function (src) {
+    var p = parts[src.part] || {}, inner = String(src.xml || '').replace(/^\s*<\?xml[^>]*\?>\s*/, '');
+    var of = p.src_count > 1 ? ' fragment="' + (srcs.indexOf(src) - p.src_first + 1) + ' of ' + p.src_count + '"' : '';
+    out.push('  <Setting id="' + _cfmAttr(p.id || '') + '" title="' + _cfmAttr(p.title || '') + '"' +
+             (src.origin ? ' origin="' + _cfmAttr(src.origin) + '"' : '') + of + '>');
+    out.push(inner);   // exactly as stored: re-indenting would change multi-line text and CDATA values
+    out.push('  </Setting>');
+  });
+  out.push('</FileSettings>');
+  _cfmFsXml = { key: key, xml: out.join('\n') };
+  return _cfmFsXml.xml;
+}
+function cfmTintSvg(svgText, color) {
+  if (!/^rgba\(\d{1,3},\d{1,3},\d{1,3},(?:0|1|0?\.\d+)\)$/.test(color)) return { svg: svgText, note: '' };
+  var doc = new DOMParser().parseFromString(svgText, 'image/svg+xml'), root = doc.documentElement, n = 0, cur = false;
+  if (doc.getElementsByTagName('parsererror').length) return { svg: svgText, note: '' };
+  var painted = function (el) {   // its own or an inherited explicit fill (currentColor is not explicit paint)
+    for (var e = el; e && e.nodeType === 1; e = e.parentNode) {
+      var f = e.getAttribute('fill');
+      if (f && f !== 'currentColor') return true;
+    }
+    return false;
+  };
+  // The root itself is inspected too: <svg fill="currentColor"> paints its children with the icon colour.
+  [root].concat(Array.prototype.slice.call(root.getElementsByTagName('*'))).forEach(function (el) {
+    if (/(^|\s)fm_fill(\s|$)/.test(el.getAttribute('class') || '') && !painted(el)) { el.setAttribute('fill', color); n++; }
+    if ((el.getAttribute('fill') || '') === 'currentColor' || (el.getAttribute('stroke') || '') === 'currentColor') cur = true;
+  });
+  if (cur) root.setAttribute('color', color);
+  return { svg: new XMLSerializer().serializeToString(root),
+           note: n || cur ? ' · icon colour ' + color + ' applied to ' + n + ' fm_fill shape(s)' + (cur ? ' and currentColor' : '') : ' · no fm_fill shape to colour' };
+}
+function _cfmName(s) { return JSON.stringify(s.getAttribute('name') || ''); }
+// Rendered-tab image for one asset. Reads only this item's own source XML; returns a blob: URL for an
+// inert <img> plus a message that says exactly which stream is shown and why. PDF is identified and
+// never rendered: this Explorer provides no isolated PDF viewer; the full stream stays on Raw.
+// `xmlText` may also be an already-parsed element (the Layout view passes a BinaryData of the layout it
+// has parsed, so no payload is serialized again). `limits` (Layout view only): {maxBytes, maxPixels} —
+// a stream whose decoded size would exceed maxBytes is not decoded, and an image whose header declares
+// more than maxPixels is not handed to the browser; either is reported as omitted, never truncated.
+function cfmAssetRender(xmlText, asset, limits) {
+  var fail = function(why) { return { url: '', fmt: '', msg: 'No preview: ' + why + '. The full source is on the Raw tab.' }; };
+  if (!xmlText) return fail('no source XML is stored for this asset');
+  var all;
+  if (typeof xmlText !== 'string' && xmlText.nodeType === 1) all = Array.prototype.slice.call(xmlText.getElementsByTagName('Stream'));
+  else {
+    var doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+    if (doc.getElementsByTagName('parsererror').length) return fail('the source XML does not parse');
+    all = Array.prototype.slice.call(doc.getElementsByTagName('Stream'));
+  }
+  var mainEl = all.find(function(s) { return s.getAttribute('name') === 'MAIN'; });
+  var main = (asset && asset.main) || (mainEl && mainEl.getAttribute('type') === 'id' ? mainEl.textContent : '');
+  var cands = all.filter(function(s) { return !CFM_ASSET_META_STREAMS.has(s.getAttribute('name') || ''); });
+  // MAIN names the primary rendition: try it first, then the others in document order.
+  cands.sort(function(a, b) { return (b.getAttribute('name') === main) - (a.getAttribute('name') === main); });
+  var notes = [], found = [];
+  for (var k = 0; k < cands.length; k++) {
+    var s = cands[k], label = _cfmName(s), isMain = s.getAttribute('name') === main, sn;
+    try { sn = cfmSniffImage(_cfmStreamBytes(s, 64), null); }
+    catch (e) { notes.push(label + ': does not decode (' + e.message + ')'); continue; }
+    if (sn.kind === 'pdf') { notes.push(label + ': PDF, ' + (s.getAttribute('size') || '?') + ' bytes — not rendered (no safe in-page PDF preview)'); found.push({ s: s, fmt: 'pdf', main: isMain }); continue; }
+    if (sn.kind === 'svg?' && !(isMain && main === 'SVG ') && (s.getAttribute('name') || '') !== 'SVG ') { notes.push(label + ': text, not a recognised image'); continue; }
+    if (!sn.kind) { notes.push(label + ': ' + sn.why); continue; }
+    if (limits && limits.maxBytes != null) {
+      var est = _cfmDecodedEstimate(s);
+      if (est > limits.maxBytes) return { url: '', fmt: '', omitted: true, bytes: 0,
+        msg: 'Not decoded: stream ' + label + ' is about ' + est + ' bytes, over this view\u2019s ' + limits.maxBytes + '-byte image budget. The full source is kept and is on the Raw tab.' };
+    }
+    var bytes;
+    try { bytes = _cfmStreamBytes(s); } catch (e) { notes.push(label + ': does not decode (' + e.message + ')'); continue; }
+    var dim = limits && sn.kind !== 'svg?' ? cfmImageDims(bytes, sn.kind) : null;
+    if (dim && limits.maxPixels != null && dim.w * dim.h > limits.maxPixels) return { url: '', fmt: '', omitted: true, bytes: 0,
+      msg: 'Not displayed: ' + CFM_SIG_LABEL[sn.kind] + ' declares ' + dim.w + ' × ' + dim.h + ' px, over this view\u2019s ' + limits.maxPixels + '-pixel budget. The full source is kept and is on the Raw tab.' };
+    if (dim && limits.pixelRoom != null && dim.w * dim.h > limits.pixelRoom) return { url: '', fmt: '', omitted: true, bytes: 0,
+      msg: 'Not displayed: ' + CFM_SIG_LABEL[sn.kind] + ' declares ' + dim.w + ' × ' + dim.h + ' px; with the images already shown that is over this layout\u2019s total pixel budget. The full source is kept and is on the Raw tab.' };
+    var fmt = sn.kind === 'svg?' ? 'svg' : sn.kind, blob, extra = '';
+    if (fmt === 'svg') {
+      var text;
+      try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (e) { notes.push(label + ': SVG is not UTF-8 text'); continue; }
+      var clean = cfmSanitizeSvg(text);
+      if (!clean.svg) { notes.push(label + ': ' + clean.reason); continue; }
+      extra = clean.removed.length ? ' · sanitized: removed ' + clean.removed.length + ' (' +
+        Array.from(new Set(clean.removed)).slice(0, 6).join(', ') + ')' : ' · nothing removed';
+      if (limits && limits.tint) { var tinted = cfmTintSvg(clean.svg, limits.tint); clean.svg = tinted.svg; extra += tinted.note; }
+      blob = new Blob([clean.svg], { type: CFM_SIG_MIME.svg });
+    } else {
+      var full = cfmSniffImage(bytes, bytes.length);
+      if (full.kind !== fmt) { notes.push(label + ': ' + (full.why || 'signature changed on full decode')); continue; }
+      blob = new Blob([bytes], { type: CFM_SIG_MIME[fmt] });
+    }
+    var role = isMain ? 'primary rendition (MAIN)'
+      : 'secondary rendition — MAIN is ' + JSON.stringify(main || '(none)') +
+        (found.some(function(f) { return f.main && f.fmt === 'pdf'; }) ? ', a PDF, which is not rendered' : '');
+    var msg = 'Showing stream ' + label + ' · detected ' + CFM_SIG_LABEL[fmt] + ' (' + CFM_SIG_MIME[fmt] + ') · ' +
+      bytes.length + ' bytes · ' + role + extra;
+    var others = cands.filter(function(o) { return o !== s; }).map(function(o) {
+      return _cfmName(o) + (o.getAttribute('size') ? ' (' + o.getAttribute('size') + ' bytes)' : ''); });
+    if (others.length) msg += ' · also in source: ' + others.join(', ');
+    if (notes.length) msg += ' · skipped: ' + notes.join('; ');
+    return { url: URL.createObjectURL(blob), fmt: CFM_SIG_LABEL[fmt], msg: msg, bytes: bytes.length,
+             dims: fmt === 'svg' ? null : cfmImageDims(bytes, fmt) };
+  }
+  if (!cands.length) return fail('the source holds no image stream');
+  return fail('no stream holds a previewable PNG, JPEG, BMP or SVG image (' + notes.join('; ') + ')');
+}
+
+// The z-th placed object of a layout (document order over the same three tags the Objects tab
+// numbers) and its OWN inline images: BinaryData with a StreamList and no LibraryReference, not inside
+// a nested object. Called only on an explicit "Show image" click.
+var CFM_OBJECT_TAGS = new Set(['LayoutObject', 'LayoutObjectReference', 'TableViewLayoutObject']);
+function cfmObjectInlineImages(layoutXml, z) {
+  if (!layoutXml) return { images: [], error: 'no layout source is stored' };
+  var doc = new DOMParser().parseFromString(layoutXml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) return { images: [], error: 'the layout source does not parse' };
+  var objs = Array.prototype.filter.call(doc.getElementsByTagName('*'), function(e) { return CFM_OBJECT_TAGS.has(e.tagName); });
+  var owner = objs[z];
+  if (!owner) return { images: [], error: 'object #' + z + ' is not in the layout source' };
+  var out = [];
+  (function walk(el) {
+    for (var c = el.firstElementChild; c; c = c.nextElementSibling) {
+      if (CFM_OBJECT_TAGS.has(c.tagName)) continue;
+      if (c.tagName === 'BinaryData') {
+        var hasRef = false, hasList = false;
+        for (var g = c.firstElementChild; g; g = g.nextElementSibling) {
+          if (g.tagName === 'LibraryReference') hasRef = true;
+          if (g.tagName === 'StreamList') hasList = true;
+        }
+        if (hasList && !hasRef) out.push(c);
+        continue;
+      }
+      walk(c);
+    }
+  })(owner);
+  return { images: out, error: '' };
+}
+
+// MAIN of one BinaryData, as the Asset Catalog metadata reads it: `type="id"` text, or its 4 bytes
+// when Hex/Base64 encoded (CMP inline images carry MAIN as Hex). "" when absent or undecodable.
+function cfmMainValue(bd) {
+  var list = Array.prototype.find.call(bd.children, function(c) { return c.tagName === 'StreamList'; });
+  var m = list && Array.prototype.find.call(list.children, function(c) { return c.tagName === 'Stream' && c.getAttribute('name') === 'MAIN'; });
+  if (!m) return '';
+  if (m.getAttribute('type') === 'id') return m.textContent;
+  // MAIN is four bytes; decode it WHOLE (a prefix decode drops Base64 padding and its last byte).
+  // Anything longer than a short code is not a MAIN value we read.
+  if ((m.textContent || '').replace(/\s+/g, '').length > 32) return '';
+  try { return String.fromCharCode.apply(null, Array.from(_cfmStreamBytes(m))); } catch (e) { return ''; }
+}
 
 async function _savePage() {
   var filename = __CORPUSFM_FILENAME__;
@@ -1199,7 +1813,7 @@ async function _savePage() {
   var bytes = new Uint8Array(binStr.length);
   for (var i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
   var tpl = new TextDecoder('utf-8').decode(bytes);
-  // The same policy as script_json in script_embed.py.
+  // The same script-safety policy as script_json in script_embed.py; non-ASCII stays raw, decoding the same.
   var dataJson = JSON.stringify(appData).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
   // A saved copy can be saved again only if it carries the template too.
   var html = tpl.replace('var _SAVE_TPL_B64 = "";', function() { return 'var _SAVE_TPL_B64 = "' + _SAVE_TPL_B64 + '";'; })
@@ -1272,6 +1886,50 @@ function _xmlToTable(xmlStr) {
   return '<table class="attr-table"><thead><tr><th>Element</th><th>Attribute</th><th>Value</th></tr></thead><tbody>'+rows.join('')+'</tbody></table>';
 }
 
+// Packet 1478-05: a pooled long step value is a marker in the page's search sources (so the page
+// never holds two copies); swap each marker for its pooled value, once, before a file is indexed, so
+// every token of the value is searchable. Mutates the in-memory index entries only.
+function cfmExpandLongRefs(entries, pool) {
+  for (const e of entries || []) {
+    if (!e.long_refs || e._longExpanded) continue;
+    for (const src of ['steps', 'comments']) {
+      let t = e[src];
+      if (!t) continue;
+      for (const [marker, ref] of e.long_refs) {
+        if (pool && typeof pool[ref] === 'string') t = t.split(marker).join(pool[ref]);
+      }
+      e[src] = t;
+    }
+    e._longExpanded = true;
+  }
+}
+
+// Packet 1478-05: stored text is complete; only what is drawn at once is bounded. A body line longer
+// than `limit` characters is cut, and drawing stops once `limit * 50` characters are drawn, each with
+// an explicit count of what is not drawn.
+function cfmClipBodyLines(body, limit) {
+  const fmt = n => n.toLocaleString('en-US');
+  const lines = String(body || '').split('\n');
+  const budget = limit * 50;
+  const out = [];
+  let clipped = 0, drawn = 0;
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    if (drawn >= budget) {
+      out.push('… [' + fmt(lines.length - i) + ' more lines not shown]');
+      clipped++;
+      break;
+    }
+    if (line.length > limit) {
+      line = line.slice(0, limit) + ' … [' + fmt(line.length - limit) + ' more characters not shown]';
+      clipped++;
+    }
+    drawn += line.length + 1;
+    out.push(line);
+  }
+  return {text: out.join('\n'), clipped};
+}
+
 var _xtUid = 0;
 function _xmlTree(xmlStr) {
   if (!xmlStr || !xmlStr.trim()) return '<p style="color:#555;font-size:.8rem;padding:.4rem 0">No XML available.</p>';
@@ -1313,6 +1971,7 @@ function _xmlTree(xmlStr) {
 
 __CORPUSFM_FMHL_JS__
 __CORPUSFM_GRAPH_JS__
+__CORPUSFM_LAYOUT_JS__
 const _TIER_COMPACT = window.matchMedia('(max-width:900px)');
 const _TIER_NARROW = window.matchMedia('(max-width:760px)');
 document.addEventListener('alpine:init', () => {
@@ -1343,11 +2002,11 @@ document.addEventListener('alpine:init', () => {
     _collapsedBlocks: {},
     _expandedSteps: {},
     _revealedSteps: {},   // per-step opt-in reveal of an oversize (LARGE_CONTENT) body — packet 1282
+    bodyComplete: false,  // opt-in full render of a body whose long lines are clipped — packet 1478-05
     _shownLongValues: {}, // per-parameter disclosure; deliberately separate from block folding
     _copyStatus: {},
     xrefOpen: false,
-    detailTab: 'rendered',  // rendered | tree | attrs | raw | details | objects | wireframe
-    wfHiddenTypes: {},
+    detailTab: 'rendered',  // rendered | tree | attrs | raw | details | objects ('wireframe' = retired Layout tab → rendered)
     _history: [],
     _histIdx: -1,
     showRecent: false,
@@ -1602,8 +2261,12 @@ document.addEventListener('alpine:init', () => {
     get currentBody() {
       return this.currentItemData?.body || '';
     },
+    get currentBodyClip() {
+      return cfmClipBodyLines(this.currentBody, this.STEP_COLLAPSE_CHARS);
+    },
     get currentBodyHtml() {
-      var body = this.currentBody;
+      var clip = this.currentBodyClip;
+      var body = this.bodyComplete ? this.currentBody : clip.text;
       var sec = this.currentSection;
       if (sec !== 'CustomFunctionsCatalog') {
         return body.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -1614,6 +2277,9 @@ document.addEventListener('alpine:init', () => {
       return this.currentItemData?.xml_sources || [];
     },
     get currentSelectedXml() {
+      // File Settings: every setting together on Raw, Tree and Attributes — one wrapper document composed
+      // here from the item's existing sources (never stored in appData), each fragment complete.
+      if (this.currentItemData?.fs_parts) return cfmFileSettingsXml(this.currentFileIdx, this.currentItem, this.currentItemData, this.currentFileObj?.file_key || '');
       const srcs = this.currentXmlSources;
       if (!srcs.length) return this.currentItemData?.xml || '';
       return (srcs[this.rawSourceIdx] || srcs[0])?.xml || '';
@@ -1783,65 +2449,321 @@ document.addEventListener('alpine:init', () => {
       return n;
     },
 
-    get wfObjectTypes() {
-      const wf = this.currentItemData?.wireframe;
-      if (!wf) return [];
-      const seen = {};
-      wf.objects.forEach(o => { seen[o.type] = true; });
-      return Object.keys(seen).sort();
+    // Layout view — built only for the selected layout while its tab is open; the scene is cached
+    // outside Alpine and appData (Save copies appData only).
+    ldSel: -1, ldPick: {}, ldPop: -1,
+    // The selected object's source, serialized only on "Show object XML"; never in appData.
+    ldXml: { key: '', z: -1, text: '', msg: '' },
+    get ldIsLayout() {
+      const d = this.currentItemData;
+      return !!d && !d.is_folder && !d.is_separator && !d.is_marker && !!(d.xml_sources || []).length;
     },
-
-    get wfSvgHtml() {
-      const wf = this.currentItemData?.wireframe;
-      if (!wf) return '';
-      const W = wf.width, H = wf.height;
-      const h = this.wfHiddenTypes;
-      function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
-      const PC = {
-        'Header':'#4e9eff','TitleHeader':'#4e9eff','Body':'#50c878',
-        'Footer':'#aaaaaa','TitleFooter':'#aaaaaa',
-        'SubsummaryAbove':'#ff9500','SubsummaryBelow':'#ff9500',
-        'GrandSummary':'#ffd700','LeadingGrandSummary':'#ffd700','TrailingGrandSummary':'#ffd700',
+    get ldRendered() { return this.currentSection === 'LayoutCatalog' && this.ldIsLayout; },
+    get ldKey() {
+      if (this.detailTab !== 'rendered' || !this.ldRendered) return '';
+      return this.currentFileIdx + '\u0000' + this.currentItem;
+    },
+    get ldScene() {
+      const key = this.ldKey;
+      if (!key) return null;
+      if (_cfmLdScene.key === key) return _cfmLdScene.scene;
+      const src = (this.currentItemData.xml_sources || [])[0];
+      const td = ((this.currentFileObj.sections || {}).ThemeCatalog || {}).item_data || {};
+      const xmls = [];
+      Object.values(td).forEach(d => (d.xml_sources || []).forEach(x => { if (x && x.xml) xmls.push(x.xml); }));
+      const scene = cfmLayoutScene(src ? src.xml : '', xmls);
+      _cfmLdScene = { key: key, scene: scene };
+      return scene;
+    },
+    // Field captions (`TO::Field`, layout mode) by the object's OWN type in the scene. The inventory can
+    // carry a nested child's field on a container (Group, Button Bar, Panel, …): such a container gets no
+    // caption. Text, Button and Popover Button draw their own literal text from the scene instead.
+    get ldLabels() {
+      const sc = this.ldScene, out = {};
+      if (!sc || sc.error) return out;
+      (this.currentItemData?.objects || []).forEach((o, i) => {
+        const z = o.z ?? i, so = sc.objects[z];
+        if (!so) return;
+        if ((CFM_LD_FIELD_TYPES.has(so.type) || so.tag === 'TableViewLayoutObject') && o.field)
+          out[z] = (o.field_to || '') + '::' + o.field;
+      });
+      return out;
+    },
+    get ldSvg() {
+      const sc = this.ldScene;
+      if (!sc || sc.error) return '';
+      return cfmLayoutSvg(sc, { panelPick: this.ldPick, openPopover: this.ldPop, selected: this.ldSel, elevate: this.ldSel, labels: this.ldLabels,
+                               images: this.ldImg.key === this.ldKey ? this.ldImg.byZ : {} });
+    },
+    get ldRows() {
+      const sc = this.ldScene;
+      if (!sc || sc.error) return [];
+      const rows = [{ kind: 'page', key: 'page', label: 'Page · layout background' + (sc.width ? ' · ' + sc.width + ' pt wide' : '') }];
+      const lbl = this.ldLabels;
+      const objRow = o => {
+        const notes = [];
+        if (!o.abs) notes.push(o.frame === 'no-bounds' ? 'no bounds' : o.frame === 'unplaced' ? 'not in a part' : 'position unknown');
+        else if (o.offView) notes.push('beyond the drawn area');
+        if (o.panel) notes.push('panel ' + (o.panel.index + 1) + '/' + o.panel.count);
+        if (o.frame === 'popover') notes.push('popover · inferred');
+        if (o.hide) notes.push('hide-when');
+        o.badges.badges.forEach(b => { if (b.key !== 'hide') notes.push(b.label.toLowerCase()); });
+        if (o.rep) notes.push('repeating ×' + o.rep.count + (o.rep.verified ? '' : ' · unverified'));
+        if (o.images.length) notes.push(o.images.length === 1 ? 'image' : o.images.length + ' images');
+        return { kind: 'obj', key: 'o' + o.z, z: o.z, depth: o.depth, shown: cfmLayoutShown(sc, o, this.ldPick, this.ldPop),
+                 label: o.type + (o.name ? ' “' + o.name + '”' : '') + (lbl[o.z] ? ' — ' + String(lbl[o.z]).slice(0, 60)
+                   : o.text && o.text.text ? ' — ' + o.text.text.split('\n')[0].slice(0, 60) : ''),
+                 note: notes.join(' · ') };
       };
-      const OC = {
-        'Field':'#4e9eff','Text':'#aaaaaa','Button':'#ff9500','Portal':'#50c878',
-        'TabControl':'#da70d6','SlideControl':'#7b68ee','Line':'#ff6b6b',
-        'Rectangle':'#ffd700','Oval':'#40e0d0','WebViewer':'#ff69b4',
-        'Chart':'#98fb98','ButtonBar':'#ffa07a','GroupObject':'#888888',
-      };
-      let svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 '+W+' '+H+'" width="100%" style="display:block;background:#111;border:1px solid #2a2d3a">';
-      for (const p of wf.parts) {
-        const c = PC[p.type] || '#888888';
-        const pw = Math.max(1,p.right-p.left), ph = Math.max(1,p.bottom-p.top);
-        svg += '<rect x="'+p.left+'" y="'+p.top+'" width="'+pw+'" height="'+ph+'" fill="'+c+'" fill-opacity="0.06" stroke="'+c+'" stroke-opacity="0.3" stroke-width="1"/>';
-        svg += '<text x="'+(p.left+4)+'" y="'+(p.top+11)+'" fill="'+c+'" fill-opacity="0.55" font-size="10" font-family="monospace">'+esc(p.type)+'</text>';
+      // Strictly the paint order: z, the source's document order — backmost first, frontmost last. A part
+      // label is inserted wherever the part changes, so it never reorders an object.
+      let part = null, n = 0;
+      sc.objects.forEach(o => {
+        if (o.part !== part) {
+          part = o.part;
+          const p = sc.parts[o.part];
+          rows.push({ kind: 'part', key: 'p' + (n++) + ':' + o.part, label: p ? 'Part · ' + p.type + (p.size !== null ? ' · ' + p.size + ' pt' : '') : 'Not in a part' });
+        }
+        rows.push(objRow(o));
+      });
+      return rows;
+    },
+    get ldSelObj() {
+      const sc = this.ldScene;
+      return sc && !sc.error ? (sc.objects[this.ldSel] || null) : null;
+    },
+    get ldSelProps() {
+      const o = this.ldSelObj;
+      if (!o) return [];
+      const st = o.style, out = [];
+      Object.keys(st.props).sort().forEach(k => {
+        const p = st.props[k];
+        out.push({ key: 'a' + k, prop: k, raw: p.raw, source: p.source, selector: p.selector, applied: true });
+      });
+      st.kept.forEach((d, i) => out.push({ key: 'k' + i, prop: d.prop, raw: d.raw, source: d.source, selector: d.selector, applied: false }));
+      const va = st.textVAlign;
+      out.push({ key: 'tva', prop: '→ text vertical alignment', applied: !!va,
+                 raw: va ? va.value + ' from ' + va.name + (va.fallback ? ' (compatibility fallback: no -fm-text-vertical-align declared)' : '') : 'top (none read)',
+                 source: va ? va.source : '', selector: va ? va.selector : '' });
+      return out;
+    },
+    get ldSelOther() {
+      const o = this.ldSelObj, sc = this.ldScene;
+      if (!o) return [];
+      const out = [], fmt = r => r.decls.map(d => d.prop + ': ' + d.raw + ';').join('\n');
+      o.style.localRules.forEach((r, i) => {
+        if (!cfmLocalRuleApplies(r.selector, o.style.localName) && r.decls.length)
+          out.push({ key: 'l' + i, source: 'local', selector: r.selector, text: fmt(r) });
+      });
+      const th = sc.theme.theme;
+      if (th && o.classes.length && o.style.themeKnown) {
+        const name = o.style.localType === 'ThemeCustomStyle' ? o.style.localName : '';
+        const pre = [o.classes[0] + ':'].concat(name ? o.classes.map(c => c + '.' + name + ':') : []);
+        th.rules.forEach((r, i) => {
+          if (r.selector.endsWith(':normal .self')) return;
+          if (pre.some(p => r.selector.startsWith(p))) out.push({ key: 't' + i, source: 'theme', selector: r.selector, text: fmt(r) });
+        });
       }
-      for (const o of wf.objects) {
-        if (h[o.type]) continue;
-        const c = o.fill || OC[o.type] || '#aaaaaa';
-        const fo = o.fill ? '0.35' : '0.18';
-        const ow = Math.max(1,o.right-o.left), oh = Math.max(1,o.bottom-o.top);
-        const tip = o.type+(o.name?' : '+o.name:'')+(o.style?' ['+o.style+']':'');
-        svg += '<g><title>'+esc(tip)+'</title>';
-        svg += '<rect x="'+o.left+'" y="'+o.top+'" width="'+ow+'" height="'+oh+'" fill="'+c+'" fill-opacity="'+fo+'" stroke="'+c+'" stroke-opacity="0.75" stroke-width="0.5"/>';
-        svg += '</g>';
+      return out;
+    },
+    // Images of the selected layout, decoded only while its Rendered tab is open and only for objects shown
+    // under the current panel / popover choice. Serial, yielding between images; a newer run or a key
+    // change cancels an older one. Blob URLs live outside appData (Save copies source only) and are
+    // revoked when the layout, file or tab changes, or when their objects stop being shown.
+    ldImg: { key: '', byZ: {}, sites: {}, summary: '', busy: false },
+    _ldAssetIndex() {
+      const fi = this.currentFileIdx;
+      if (_cfmLdAssets.file === fi && _cfmLdAssets.obj === this.currentFileObj) return _cfmLdAssets.map;
+      const map = new Map(), d = ((this.currentFileObj.sections || {}).LibraryCatalog || {}).item_data || {};
+      Object.keys(d).forEach(k => { const a = d[k].asset; if (a && a.id) map.set(a.id, (map.get(a.id) || []).concat([k])); });
+      _cfmLdAssets = { file: fi, obj: this.currentFileObj, map: map };
+      return map;
+    },
+    // Where one image site's bytes come from — the same rule as the core resolver: id first, unique id,
+    // key checked, no key fallback. Inline streams are the object's own. Nothing else is tried.
+    _ldResolveSite(site, z) {
+      if (site.inline) return { pointer: 'i:' + z + ':' + site.k, source: site.el, asset: { main: cfmMainValue(site.el) },
+                                status: 'inline', msg: 'Inline image ' + site.k + ' in this object\u2019s own source.' };
+      if (!site.ref) return { pointer: '', status: 'none', msg: 'Its BinaryData has neither a catalog reference nor its own streams.' };
+      const id = site.ref.id, key = site.ref.key;
+      if (!id) return { pointer: '', status: 'unresolved', msg: 'The catalog reference carries no id; not resolved.' };
+      const hits = this._ldAssetIndex().get(id) || [];
+      if (!hits.length) return { pointer: '', status: 'missing', msg: 'No retained catalog asset carries id ' + id + '; not resolved.' };
+      if (hits.length > 1) return { pointer: '', status: 'ambiguous', msg: hits.length + ' catalog assets carry id ' + id + '; none is chosen.' };
+      const ad = ((this.currentFileObj.sections || {}).LibraryCatalog || {}).item_data[hits[0]];
+      if (key && ad.asset.key !== key) return { pointer: '', status: 'key-mismatch',
+        msg: 'Asset id ' + id + ' has key ' + (ad.asset.key || '(none)') + ', the reference says ' + key + '; not resolved.' };
+      const src = (ad.xml_sources || [])[0];
+      return { pointer: 'a:' + hits[0], source: src ? src.xml : '', asset: ad.asset, status: 'catalog', itemId: hits[0],
+               name: ad.display_name || hits[0], msg: 'Catalog asset id ' + id + (key ? ' (key matches)' : '') + '.' };
+    },
+    async ldLoadImages() {
+      const key = this.ldKey, run = ++_cfmLdImg.token;
+      if (_cfmLdImg.key !== key) {
+        cfmLdImgReset();
+        _cfmLdImg.key = key;
+        this.ldImg = { key: key, byZ: {}, sites: {}, summary: '', busy: false };
       }
-      svg += '</svg>';
-      return svg;
-    },
-
-    wfTypeColor(type) {
-      const C = {
-        'Field':'#4e9eff','Text':'#aaaaaa','Button':'#ff9500','Portal':'#50c878',
-        'TabControl':'#da70d6','SlideControl':'#7b68ee','Line':'#ff6b6b',
-        'Rectangle':'#ffd700','Oval':'#40e0d0','WebViewer':'#ff69b4',
-        'Chart':'#98fb98','ButtonBar':'#ffa07a','GroupObject':'#888888',
+      const sc = this.ldScene;
+      if (!key || !sc || sc.error) return;
+      const plans = [], hidden = { n: 0 };
+      sc.objects.forEach(o => {
+        if (!o.images.length) return;
+        if (!cfmLayoutShown(sc, o, this.ldPick, this.ldPop)) { hidden.n += o.images.length; return; }
+        o.images.forEach((im, i) => {
+          if (im.role === 'icon' && o.iconLayout === 0) return;   // text only: its stored icon is not shown or decoded
+          const r = this._ldResolveSite(im, o.z);
+          // An icon's colour comes from its own style; the same asset can be black on one object and white on
+          // another, so the colour is part of the decoded image's identity.
+          const tint = im.role === 'icon' ? cfmIconTint(o) : '';
+          if (r.pointer && tint) { r.pointer += '|' + tint; r.tint = tint; }
+          plans.push({ o: o, im: im, i: i, r: r });
+        });
+      });
+      const want = new Set(plans.map(p => p.r.pointer).filter(Boolean));
+      for (const [ptr, v] of Array.from(_cfmLdImg.cache)) {
+        // A budget omission depends on what else is shown, so it is re-evaluated on every load.
+        if (want.has(ptr) && !v.omitted) continue;
+        if (v.url) URL.revokeObjectURL(v.url);
+        _cfmLdImg.total -= v.bytes || 0;
+        _cfmLdImg.pixels -= v.px || 0;
+        _cfmLdImg.cache.delete(ptr);
+      }
+      const byZ = {}, sites = {}, n = { drawn: 0, omitted: 0, unresolved: 0, failed: 0, listed: 0 };
+      const publish = (busy) => {
+        const parts = [n.drawn + ' drawn'];
+        if (n.omitted) parts.push(n.omitted + ' over the image budget (not decoded; source kept)');
+        if (n.failed) parts.push(n.failed + ' without a displayable PNG/JPEG/BMP/SVG');
+        if (n.unresolved) parts.push(n.unresolved + ' unresolved reference(s)');
+        if (n.listed) parts.push(n.listed + ' in other holders (listed, not drawn)');
+        if (hidden.n) parts.push(hidden.n + ' on panels or popovers not shown');
+        this.ldImg = { key: key, byZ: Object.assign({}, byZ), sites: Object.assign({}, sites),
+                       summary: 'Images: ' + parts.join(' · ') + (busy ? ' · loading…' : '') + '.', busy: busy };
       };
-      return C[type] || '#aaaaaa';
+      let since = 0;
+      for (const p of plans) {
+        const sk = p.o.z + ':' + p.i;
+        sites[sk] = Object.assign({ role: p.im.role, holder: p.im.holder, iconSize: p.im.iconSize, iconType: p.im.iconType }, p.r);
+        delete sites[sk].source;
+        if (!p.r.pointer) { n.unresolved += p.r.status === 'none' ? 0 : 1; continue; }
+        if (!p.im.role) { n.listed++; continue; }
+        let v = _cfmLdImg.cache.get(p.r.pointer);
+        if (!v) {
+          const room = CFM_LD_IMG_TOTAL - _cfmLdImg.total;
+          if (_cfmLdImg.cache.size >= CFM_LD_IMG_COUNT) v = { url: '', bytes: 0, omitted: true,
+            msg: 'Not decoded: this layout already shows ' + CFM_LD_IMG_COUNT + ' distinct images, this view\u2019s limit. The full source is on the Raw tab.' };
+          else {
+            await new Promise(res => setTimeout(res, 0));
+            if (run !== _cfmLdImg.token) return;
+            const pxRoom = Math.max(0, CFM_LD_IMG_PIXELS_TOTAL - _cfmLdImg.pixels);
+            const res = cfmAssetRender(p.r.source, p.r.asset, { maxBytes: Math.max(0, Math.min(CFM_LD_IMG_EACH, room)),
+                                                                maxPixels: CFM_LD_IMG_PIXELS, pixelRoom: pxRoom, tint: p.r.tint || '' });
+            if (run !== _cfmLdImg.token) { if (res.url) URL.revokeObjectURL(res.url); return; }
+            v = { url: res.url || '', bytes: res.bytes || 0, omitted: !!res.omitted, msg: res.msg || '' };
+            if (v.url) {
+              const dec = await cfmConfirmDecode(v.url, CFM_LD_IMG_DECODE_MS);
+              if (run !== _cfmLdImg.token) { URL.revokeObjectURL(v.url); return; }
+              // Pixels held: the decoded natural size (an SVG or a header we did not read is known only now).
+              const px = dec.ok ? Math.max(1, dec.w * dec.h) : 0;
+              if (!dec.ok) {
+                URL.revokeObjectURL(v.url);
+                v = { url: '', bytes: 0, omitted: false,
+                      msg: 'Not drawn: the browser could not decode this image (its signature checked out). — ' + v.msg };
+              } else if (px > CFM_LD_IMG_PIXELS || px > CFM_LD_IMG_PIXELS_TOTAL - _cfmLdImg.pixels) {
+                URL.revokeObjectURL(v.url);
+                v = { url: '', bytes: 0, omitted: true,
+                      msg: 'Not displayed: decoded at ' + dec.w + ' × ' + dec.h + ' px, over ' + (px > CFM_LD_IMG_PIXELS
+                        ? 'this view\u2019s per-image pixel budget' : 'this layout\u2019s total pixel budget with the images already shown') +
+                        '. The full source is kept and is on the Raw tab.' };
+              } else v.px = px;
+            }
+          }
+          _cfmLdImg.cache.set(p.r.pointer, v);
+          _cfmLdImg.total += v.bytes;
+          _cfmLdImg.pixels += v.px || 0;
+        }
+        sites[sk].render = v.msg;
+        if (v.url) { (byZ[p.o.z] = byZ[p.o.z] || []).push({ url: v.url, role: p.im.role, iconSize: p.im.iconSize }); n.drawn++; }
+        else if (v.omitted) n.omitted++;
+        else n.failed++;
+        if (++since >= 12) { since = 0; publish(true); }
+      }
+      if (run === _cfmLdImg.token) publish(false);
     },
-
-    wfToggleType(type) {
-      this.wfHiddenTypes = {...this.wfHiddenTypes, [type]: !this.wfHiddenTypes[type]};
+    get ldSelImages() {
+      const o = this.ldSelObj;
+      if (!o || this.ldImg.key !== this.ldKey) return [];
+      return o.images.map((im, i) => {
+        const st = this.ldImg.sites[o.z + ':' + i];
+        const where = im.ref ? 'catalog reference id ' + (im.ref.id || '(none)') + (im.ref.key ? ' key ' + im.ref.key : '')
+          : im.inline ? 'inline streams (image ' + im.k + ')' : 'no reference or streams';
+        const role = im.role === 'graphic' ? 'graphic, fitted to Bounds (FileMaker\u2019s graphic format options are not interpreted)'
+          : im.role === 'icon' ? 'button icon, ' + (im.iconSize ? im.iconSize + ' pt' : 'size unknown') + ', ' +
+            (Object.prototype.hasOwnProperty.call(CFM_LD_ICON_LAYOUT, o.iconLayout) ? CFM_LD_ICON_LAYOUT[o.iconLayout] + ' (displayType ' + o.iconLayout + ')'
+              : 'displayType ' + (im.iconType ?? '?') + ' is not in FileMaker\u2019s documented list, so the icon is drawn centred') +
+            (cfmIconTint(o) ? ', icon colour ' + cfmIconTint(o) + ' from ' + o.iconStyle.props['-fm-icon-color'].source + ' ' + o.iconStyle.props['-fm-icon-color'].selector
+              : ', no icon colour in its style (the SVG keeps its own paint)') : 'held by ' + im.holder + ' — listed, not drawn';
+        if (im.role === 'icon' && o.iconLayout === 0) return { key: 'im' + i, where: where, role: role, itemId: '', name: '',
+          msg: 'Not shown: this button is text only (displayType 0); its stored icon is not decoded.' };
+        return { key: 'im' + i, where: where, role: role, itemId: st && st.itemId || '', name: st && st.name || '',
+                 msg: st ? [st.msg, st.render].filter(Boolean).join(' ') : 'Not loaded: this object is not shown under the current panel or popover choice.' };
+      });
+    },
+    get ldSelRuns() {
+      const o = this.ldSelObj;
+      if (!o || !o.text) return [];
+      return o.text.runs.map((r, i) => ({ key: 'r' + i, text: o.text.text.slice(r.a, r.b), src: r.style.raw,
+        applied: [r.style.size !== null ? 'size ' + r.style.size + ' pt' : '', r.style.bold !== null ? (r.style.bold ? 'bold' : 'not bold') : '',
+                  r.style.italic !== null ? (r.style.italic ? 'italic' : 'not italic') : '', r.style.family ? 'fonts ' + r.style.family.join(', ') : '']
+          .filter(Boolean).join(' · ') || 'nothing interpreted' }));
+    },
+    ldSelect(z) {
+      const sc = this.ldScene;
+      if (!sc || sc.error || !sc.objects[z]) return;
+      const rv = cfmLayoutReveal(sc, z);
+      if (Object.keys(rv.pick).length) this.ldPick = Object.assign({}, this.ldPick, rv.pick);
+      this.ldPop = rv.popover;
+      this.ldSel = z;
+      if (this.ldXml.z !== z) this.ldXml = { key: '', z: -1, text: '', msg: '' };
+    },
+    ldClearSelection() {
+      this.ldSel = -1;
+      this.ldXml = { key: '', z: -1, text: '', msg: '' };
+    },
+    ldShowXml() {
+      const o = this.ldSelObj;
+      if (!o) return;
+      const src = (this.currentItemData?.xml_sources || [])[0];
+      const r = cfmObjectSourceXml(src ? src.xml : '', o.z);
+      this.ldXml = { key: this.ldKey + '\u0000' + o.z, z: o.z, text: r.xml,
+                     msg: r.error || ('Object #' + o.z + ' as stored in this layout\u2019s source (nested objects included).') };
+    },
+    // A tab header shows its panel — the view's choice, not the runtime front tab. The SVG is redrawn for
+    // the new pane, so keyboard focus is put back on the same header afterwards.
+    ldTabPick(ctrl, idx, refocus) {
+      this.ldPick = Object.assign({}, this.ldPick, { [ctrl]: idx });
+      if (refocus) this.$nextTick(() => document.querySelector('#ld-canvas [data-tab-ctrl="' + ctrl + '"][data-tab-idx="' + idx + '"]')?.focus());
+    },
+    ldTabKey(ev) {
+      const t = ev.target.closest && ev.target.closest('[data-tab-ctrl]');
+      if (!t) return;
+      const ctrl = +t.getAttribute('data-tab-ctrl'), idx = +t.getAttribute('data-tab-idx');
+      const all = [...document.querySelectorAll('#ld-canvas [data-tab-ctrl="' + ctrl + '"]')];
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); this.ldTabPick(ctrl, idx, true); }
+      else if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft') {
+        ev.preventDefault();
+        all[(all.indexOf(t) + (ev.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length]?.focus();
+      } else if (ev.key === 'Home' || ev.key === 'End') { ev.preventDefault(); all[ev.key === 'Home' ? 0 : all.length - 1]?.focus(); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); t.blur(); }
+    },
+    ldClick(ev) {
+      const tab = ev.target.closest && ev.target.closest('[data-tab-ctrl]');
+      if (tab) { this.ldTabPick(+tab.getAttribute('data-tab-ctrl'), +tab.getAttribute('data-tab-idx'), false); return; }
+      const g = ev.target.closest && ev.target.closest('[data-z]');
+      if (!g) return;
+      const z = parseInt(g.getAttribute('data-z'), 10);
+      this.ldSelect(z);
+      this.$nextTick(() => document.querySelector('[data-ld-z="' + z + '"]')?.scrollIntoView({ block: 'nearest' }));
     },
 
     get currentFileHasGraph() {
@@ -2208,14 +3130,24 @@ document.addEventListener('alpine:init', () => {
     // How the entry was being looked at: presentation, map layout, relationship side and References. Not where the
     // map was panned: going back to an object centers it at the readable scale, the same as selecting it.
     _viewSnapshot() {
-      return { detailTab: this.detailTab, graphTab: this._graphTab, flipAll: this.flipAll, xrefOpen: this.xrefOpen };
+      // File Settings: the setting it was opened at and the chosen source, for this file's item only.
+      const fs = this.fsPart >= 0 || this.currentItemData?.fs_parts
+        ? { fileIdx: this.currentFileIdx, item: this.currentItem, part: this.fsPart, raw: this.rawSourceIdx } : null;
+      return { detailTab: this.detailTab, graphTab: this._graphTab, flipAll: this.flipAll, xrefOpen: this.xrefOpen, fs: fs };
     },
     _viewRestore(view) {
       if (!view) return;
       this.flipAll = view.flipAll;
       this.xrefOpen = view.xrefOpen;
       this._graphTab = view.graphTab;
-      this.detailTab = view.detailTab;
+      this.detailTab = view.detailTab === 'wireframe' ? 'rendered' : view.detailTab;
+      const fs = view.fs, parts = this.currentItemData?.fs_parts;
+      if (fs && parts && fs.fileIdx === this.currentFileIdx && fs.item === this.currentItem) {
+        if (fs.part >= 0 && fs.part < parts.length) this.fsContext = { fileIdx: fs.fileIdx, item: fs.item, part: fs.part };
+        const raw = fs.raw;
+        // After the item watcher has reset the source choice.
+        this.$nextTick(() => { if (raw >= 0 && raw < this.currentXmlSources.length) this.rawSourceIdx = raw; });
+      }
       this.$nextTick(() => { if (this.graphActive) this._graphShow(); });
     },
 
@@ -2223,8 +3155,23 @@ document.addEventListener('alpine:init', () => {
     _dropDetailsTab(section) {
       if (this.detailTab === 'details' && section !== 'RelationshipCatalog' && section !== 'TableOccurrenceCatalog') this.detailTab = 'rendered';
     },
+    // An individual File Settings id (a reference, a search hit, an old link) opens this file's single
+    // File Settings item at that setting.
+    _fsResolve(fileIdx, section, item) {
+      const sec = (((appData.files[fileIdx] || {}).sections || {})[section]) || {};
+      if (!sec.aliases || !Object.prototype.hasOwnProperty.call(sec.aliases, item)) return null;
+      return { item: sec.item_names[0], part: sec.aliases[item] };
+    },
+    fsContext: null,
+    get fsPart() {
+      const c = this.fsContext;
+      return c && c.fileIdx === this.currentFileIdx && c.item === this.currentItem ? c.part : -1;
+    },
     _navigateNoHistory(fileIdx, section, item, noRecord=false) {
       this.statsOpen = false;
+      const fsAlias = this._fsResolve(fileIdx, section, item);
+      if (fsAlias) item = fsAlias.item;
+      this.fsContext = fsAlias ? { fileIdx: fileIdx, item: item, part: fsAlias.part } : null;
       if (fileIdx !== this.currentFileIdx) {
         this.currentFileIdx = fileIdx;
         this.filterQuery = '';
@@ -2232,7 +3179,7 @@ document.addEventListener('alpine:init', () => {
       if (this.currentSection !== section) {
         this.currentSection = section;
         this.filterQuery = '';
-        if ((this.detailTab === 'wireframe' || this.detailTab === 'objects') && section !== 'LayoutCatalog') this.detailTab = 'rendered';
+        if (this.detailTab === 'objects' && section !== 'LayoutCatalog') this.detailTab = 'rendered';
         this._dropDetailsTab(section);
         this.sortMode = this._defaultSort(section);
       }
@@ -2258,6 +3205,11 @@ document.addEventListener('alpine:init', () => {
       this.$nextTick(() => {
         const el = document.querySelector('#item-list [data-item="' + CSS.escape(item) + '"]');
         if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (fsAlias) {
+          const part = (this.currentItemData?.fs_parts || [])[fsAlias.part];
+          if (part) this.rawSourceIdx = part.src_first;
+          document.getElementById('fs-part-' + fsAlias.part)?.scrollIntoView({ block: 'nearest' });
+        }
       });
     },
 
@@ -2404,7 +3356,18 @@ document.addEventListener('alpine:init', () => {
         this._shownLongValues = {};
         this._copyStatus = {};
         this.rawSourceIdx = 0;
+        this.bodyComplete = false;
       });
+      this.$watch('assetRenderKey', () => this._syncAssetRender());
+      this.$watch('objImageScope', (v) => { if (v !== this.objImage.scope) this.closeObjectImage(); });
+      this.$watch('ldKey', () => { this.ldSel = -1; this.ldPick = {}; this.ldPop = -1; this.ldXml = { key: '', z: -1, text: '', msg: '' }; this.ldLoadImages(); });
+      this.$watch('ldPick', () => this.ldLoadImages());
+      this.$watch('ldPop', () => this.ldLoadImages());
+      // The retired Layout tab's state key: saved views, history and links open a layout's Rendered tab.
+      this.$watch('detailTab', (v) => { if (v === 'wireframe') this.detailTab = 'rendered'; });
+      if (this.detailTab === 'wireframe') this.detailTab = 'rendered';
+      this.$nextTick(() => this.ldLoadImages());
+      this._syncAssetRender();
       this.$watch('currentItem', () => { if (this.graphActive) this.$nextTick(() => this._graphShow()); });
       this.$watch('graphActive', (val) => {
         if (!val) document.getElementById('rel-graph')?._rgHideTip?.();
@@ -2447,8 +3410,9 @@ document.addEventListener('alpine:init', () => {
       this._pushHistory();
       const leavingStats = this.statsOpen;
       if (leavingStats) { this._pushHistory(); this.statsOpen = false; }
-      if ((this.detailTab === 'wireframe' || this.detailTab === 'objects') && key !== 'LayoutCatalog') this.detailTab = 'rendered';
+      if (this.detailTab === 'objects' && key !== 'LayoutCatalog') this.detailTab = 'rendered';
       this._dropDetailsTab(key);
+      this.fsContext = null;
       this.currentSection = key;
       this.sortMode = this._defaultSort(key);
       this.flipAll = false;
@@ -2467,11 +3431,8 @@ document.addEventListener('alpine:init', () => {
       this.graphFullscreen = false;
       this._pushHistory();
       this.statsOpen = false;
+      this.fsContext = null;
       this.currentItem = name;
-      // Objects supersedes the wireframe as the legible layout view — default to it
-      // for layouts (only auto-upgrading from the generic 'rendered' tab).
-      if (this.currentSection === 'LayoutCatalog' && this.detailTab === 'rendered'
-          && this.currentItemData?.objects) this.detailTab = 'objects';
       this._addHist(this.currentFileIdx, this.currentSection, name);
       if (this.drawerOpen) {
         if (this.isSearching) this.clearSearch();
@@ -2514,9 +3475,119 @@ document.addEventListener('alpine:init', () => {
     // already follows `id`, so this is render identity only — but two entries
     // sharing a key is where Alpine drops or reuses a node. Keyed solely by `id`:
     // concatenating the name would put mutable presentation back into identity.
+    // Preview state lives on the component, never in appData, so Save copies only the source.
+    assetPreview: { url: '', msg: '', fmt: '', scale: 1, key: '' },
+    // Non-empty only while an asset is the current item AND Rendered is the tab: the one condition
+    // under which its image is decoded. Tree, Attributes and Raw never decode.
+    get assetRenderKey() {
+      if (this.detailTab !== 'rendered' || !this.currentItemData?.asset) return '';
+      return this.currentFileIdx + '\u0000' + this.currentItem;
+    },
+    get assetUsageText() {
+      const a = this.currentItemData?.asset;
+      if (!a) return '';
+      if (!a.usage_recorded)
+        return 'Layout-object usage is not recorded in this artifact — re-ingest the export to record it.';
+      var notes = [a.unlinked, a.content_ambiguous, a.inline_note].filter(Boolean).map(function (t) { return ' ' + t; }).join('');
+      if (a.usage_unknown) return a.usage_unknown + notes;
+      if (!a.use_count) return 'No explicit layout reference or exact image-content match resolves to this asset.' + notes;
+      var how = [];
+      if (a.use_explicit) how.push(a.use_explicit + ' by explicit reference ID');
+      if (a.use_content) how.push(a.use_content + ' by exact image-content match');
+      return a.use_count + (a.use_count === 1 ? ' layout use resolves' : ' layout uses resolve') +
+        ' to this asset' + (how.length ? ' (' + how.join(', ') + ')' : '') + ' — see References.' + notes;
+    },
+    // Objects tab "Show image": one selected object's OWN inline image, decoded only on click, from this
+    // layout's source already on the page. Separate from assetPreview; never stored in appData.
+    objImage: { key: '', scope: '', obj: null, z: -1, k: 0, of: 0, title: '', url: '', msg: '', dims: '', scale: 1, w: 0 },
+    get objImageScope() {
+      if (this.detailTab !== 'objects' || this.currentSection !== 'LayoutCatalog') return '';
+      return this.currentFileIdx + '\u0000' + this.currentItem;
+    },
+    closeObjectImage() {
+      if (this.objImage.url) URL.revokeObjectURL(this.objImage.url);
+      this.objImage = { key: '', scope: '', obj: null, z: -1, k: 0, of: 0, title: '', url: '', msg: '', dims: '', scale: 1, w: 0 };
+    },
+    // Closed by the user: return focus to the row that opened it, if that row is still on screen.
+    // (Automatic cleanup — tab, item or file change — calls closeObjectImage and moves no focus.)
+    closeObjectImageByUser() {
+      const z = this.objImage.z;
+      this.closeObjectImage();
+      this.$nextTick(() => document.querySelector('[data-obj-show-image][data-obj-z="' + z + '"]')?.focus());
+    },
+    showObjectImage(o, z, k, fromPanel) {
+      const scope = this.objImageScope;
+      this.closeObjectImage();
+      if (!scope) return;
+      const src = (this.currentItemData?.xml_sources || [])[0];
+      const found = cfmObjectInlineImages(src ? src.xml : '', z);
+      const of = found.images.length;
+      const title = 'Objects #' + z + ' · ' + (o.type || 'Object') + (o.name ? ' “' + o.name + '”' : '') +
+        (of > 1 ? ' · inline image ' + k + ' of ' + of : ' · inline image');
+      let r;
+      if (found.error) r = { url: '', msg: 'No preview: ' + found.error + '.' };
+      else if (!of) r = { url: '', msg: 'No preview: this object holds no inline image in the layout source.' };
+      else {
+        const bd = found.images[Math.min(k, of) - 1];
+        r = cfmAssetRender(new XMLSerializer().serializeToString(bd), { main: cfmMainValue(bd) });
+      }
+      this.objImage = { key: scope + '\u0000' + z + '\u0000' + k, scope: scope, obj: o, z: z, k: Math.min(k, of) || 0,
+                        of: of, title: title, url: r.url || '', msg: r.msg || '', dims: '', scale: 1, w: 0 };
+      // The panel sits under the whole table: bring it into view so a click near the top of a long
+      // layout visibly does something. Focus goes to Close; a pick inside the panel keeps it on the pick.
+      this.$nextTick(() => {
+        document.getElementById('obj-image-panel')?.scrollIntoView({ block: 'nearest' });
+        const target = fromPanel ? document.querySelector('[data-obj-image-pick][aria-pressed="true"]')
+                                 : document.getElementById('obj-image-close');
+        target?.focus({ preventScroll: true });
+      });
+    },
+    objImageLoaded(img) {
+      const n = Math.max(img.naturalWidth, img.naturalHeight) || 1;
+      const scale = n < 96 ? Math.max(1, Math.floor(128 / n)) : 1;
+      this.objImage.scale = scale;
+      this.objImage.w = scale > 1 ? scale * img.naturalWidth : 0;
+      this.objImage.dims = img.naturalWidth + ' × ' + img.naturalHeight + ' px' + (scale > 1 ? ', shown at ' + scale + '×' : '');
+    },
+    objImageFailed() {
+      if (this.objImage.url) URL.revokeObjectURL(this.objImage.url);
+      this.objImage = Object.assign({}, this.objImage, { url: '', dims: '',
+        msg: 'The browser could not display the decoded image (its signature checked out, but the image failed to load). — ' + this.objImage.msg });
+    },
+    clearAssetPreview() {
+      if (this.assetPreview.url) URL.revokeObjectURL(this.assetPreview.url);
+      this.assetPreview = { url: '', msg: '', fmt: '', scale: 1, key: '' };
+    },
+    _syncAssetRender() {
+      const key = this.assetRenderKey;
+      if (key === this.assetPreview.key && (key === '' || this.assetPreview.msg)) return;
+      this.clearAssetPreview();
+      if (!key) return;
+      const d = this.currentItemData, src = (d?.xml_sources || [])[0];
+      const r = cfmAssetRender(src ? src.xml : '', d?.asset);
+      this.assetPreview = { url: r.url || '', msg: r.msg || '', fmt: r.fmt || '', scale: 1, key: key };
+    },
+    assetImgLoaded(img) {
+      // Tiny assets (button icons, 8 × 8 swatches) are enlarged by a whole factor, never smoothed.
+      const n = Math.max(img.naturalWidth, img.naturalHeight) || 1;
+      const scale = n < 96 ? Math.max(1, Math.floor(128 / n)) : 1;
+      this.assetPreview.scale = scale;
+      this.assetPreview.w = scale > 1 ? scale * img.naturalWidth : 0;
+      this.assetPreview.dims = img.naturalWidth + ' × ' + img.naturalHeight + ' px' + (scale > 1 ? ', shown at ' + scale + '×' : '');
+    },
+    assetImgFailed() {
+      const fmt = this.assetPreview.fmt || 'image';
+      if (this.assetPreview.url) URL.revokeObjectURL(this.assetPreview.url);
+      this.assetPreview = Object.assign({}, this.assetPreview, { url: '', dims: '',
+        msg: 'The browser could not display the decoded ' + fmt + ' data (its signature checked out, but the image failed to load). ' +
+             'The full source is on the Raw tab. — ' + this.assetPreview.msg });
+    },
+
     xrefKey(xref_entry) {
       if (!xref_entry) return '';
       if (typeof xref_entry === 'string') return xref_entry;
+      // A site-level entry (Asset Catalog uses) is one PLACEMENT: one id may appear once per site.
+      if (xref_entry.site) return (xref_entry.id || xref_entry.name || '') + '\u0000' + xref_entry.site;
       return xref_entry.id || xref_entry.name || '';
     },
 
@@ -2539,7 +3610,7 @@ document.addEventListener('alpine:init', () => {
     navigateExact(fileIdx, section, item) {
       if (!(fileIdx >= 0 && fileIdx < appData.files.length)) return;
       const data = (((appData.files[fileIdx].sections || {})[section]) || {}).item_data || {};
-      if (!Object.prototype.hasOwnProperty.call(data, item)) return;
+      if (!Object.prototype.hasOwnProperty.call(data, item) && !this._fsResolve(fileIdx, section, item)) return;
       this.graphFullscreen = false;
       this.isSearching = false;
       this.searchQuery = '';
@@ -2586,6 +3657,7 @@ document.addEventListener('alpine:init', () => {
     _lcDocs(fi, src) {
       const k = fi + ':' + src + ':lc';
       if (!this._fuseMap[k]) {
+        cfmExpandLongRefs(appData.files[fi].search_index, appData.files[fi].long_values);
         this._fuseMap[k] = (appData.files[fi].search_index || []).filter(e => e[src]).map(e => [e, e[src].toLowerCase()]);
       }
       return this._fuseMap[k];
@@ -2624,6 +3696,7 @@ document.addEventListener('alpine:init', () => {
     _fuseFor(fi, src) {
       const k = fi + ':' + src;
       if (!this._fuseMap[k]) {
+        cfmExpandLongRefs(appData.files[fi].search_index, appData.files[fi].long_values);
         const docs = (appData.files[fi].search_index || []).filter(e => e[src]);
         this._fuseMap[k] = new Fuse(docs, {keys: [src], includeScore: true, includeMatches: true, minMatchCharLength: 2,
                                            ignoreLocation: true, threshold: src === 'name' ? 0.35 : 0.2});
@@ -3166,7 +4239,7 @@ document.addEventListener('alpine:init', () => {
       // 1–5 — switch detail tab in the order shown: the occurrence/relationship list is second, Objects is fifth on layouts
       if (e.key >= '1' && e.key <= '5' && this.currentItem) {
         const tabs = this.isGraphSection ? ['rendered', 'details', 'tree', 'attrs', 'raw'] : ['rendered', 'tree', 'attrs', 'raw'];
-        if (this.currentSection === 'LayoutCatalog') { tabs.push('objects'); tabs.push('wireframe'); }
+        if (this.currentSection === 'LayoutCatalog') tabs.push('objects');
         const t = tabs[parseInt(e.key) - 1];
         if (t) this.detailTab = t;
         return;

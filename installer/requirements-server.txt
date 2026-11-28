@@ -6,22 +6,43 @@ itsdangerous
 requests
 pyyaml
 anthropic
-chromadb
-gitpython
+# Vector index: VecturaDB, a Chroma-API-compatible fork shipping the same `chromadb` import package, replaces
+# the `chromadb` distribution (2026-11-19 candidate, pending private-VM validation; see the lock headers).
+# Exact pin: rc10.post1 is a pre-release, so a range would not select it in the unpinned fallback. Never list
+# the `chromadb` distribution beside it — both own the same files.
+VecturaDB==1.0.0rc10.post1
+# Security floors (2026-11-23 web/auth/network candidate, pending private-VM validation; see the lock
+# headers): GitPython 3.2.1 closes the 3.1.51-3.2.1 command/option/config-injection advisories on the git-export
+# path; cryptography 50.0.0 fixes GHSA-g6cj-pr64-35w5 (PKCS#7 decrypt, a code path CORPUSfm does not call).
+gitpython>=3.2.1
 psutil
 croniter
-fastmcp
-cryptography
+# Security floor (2026-11-19): 3.4.10 fixes GHSA-7xgj-8392-5q4r on the 3.x line. FastMCP 4 / MCP 2 candidate
+# (2026-11-23, pending private-VM validation): 4.2.5 is the current stable release; FastMCP 5 stays deliberate.
+fastmcp>=4.2.5,<5
+# cryptography publishes no macOS x86_64 wheel from 49.0.0 on, so Intel macOS alone is held on 48.0.1, the last
+# release with one (advisory disposition: application evidence/1478-mac-intel-cryptography-candidate.md). The
+# markers are mutually exclusive; Linux, Windows and Apple silicon keep the 50.0.0 floor. <49 keeps an unpinned
+# Intel install off source-only releases. Keep identical to the application requirements.txt.
+cryptography>=50.0.0; platform_system != "Darwin" or platform_machine != "x86_64"
+cryptography>=48.0.1,<49; platform_system == "Darwin" and platform_machine == "x86_64"
+# Imported directly (OAuth single-use serialization, vector-index membership/upgrade locks), so declared rather
+# than left to a transitive. 4.x was reviewed against those call sites; 4.0.9/4.2.1 fix local lock-file advisories.
+filelock>=4.3,<5
 defusedxml
 
 # In-app documentation rendering (Documentation page)
 markdown-it-py>=3.0,<5
 
 # External auth (packet 1065) — FMS-parity web-UI sign-in.
-# Authlib (OIDC/OAuth) is ALREADY box-validated in both constraints locks (Authlib==1.7.2) — promoting it
-# to a direct requirement is NOT a lock change. ldap3 (AD/LDAP, Ph3) is NEW: it is imported lazily, so a
+# Authlib (OIDC/OAuth) was box-validated in both constraints locks at 1.7.2 when it was promoted to a direct
+# requirement. Its floor became 1.9.9 (2026-11-19) as security maintenance: 1.9.x removes, among other
+# fixes, the `nonce_supported` branch in parse_id_token (GHSA-c5mf-xmp2-59rc). That advisory does not
+# affect the authorization-code flow oidc.py uses, so no CORPUSfm bypass is claimed. 1.9.9 was frozen by
+# the 0.3366 private upgrade; the floor is now the 1.9.10 patch (2026-11-23 candidate, pending private-VM
+# validation; its fixes are authorization-server side, not a CORPUSfm path). ldap3 (AD/LDAP, Ph3) is NEW: it is imported lazily, so a
 # box without it simply reports LDAP unavailable — but shipping it means regenerating the box-validated
 # constraints locks on each OS (REVALIDATION GATE, feedback_installer_revalidation_gate). Until then it
 # resolves unpinned.
-Authlib>=1.3,<2
+Authlib>=1.9.10,<2
 ldap3>=2.9,<3

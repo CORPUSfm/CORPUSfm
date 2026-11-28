@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Optional
 
+from corpusfm.core import file_settings as _file_settings
 from corpusfm.core.schemas.registry import resolve_parser_config
 
 
@@ -60,6 +61,12 @@ class ParseResult:
     # a <Label> the dynamic test does not read.
     layout_nav_xml: dict = field(default_factory=dict)
     is_addon: bool = False                           # True when parsed from FMAdd_on XML
+    # Non-empty only when the schema is newer than the validated ceiling (packet 1476):
+    # {source_schema, mapping_schema, validated_ceiling, notice}.
+    schema_compatibility: dict = field(default_factory=dict)
+    # The file-level settings outside every catalog — the children of <Metadata> (and any other
+    # root child), document order, each kept whole (packet 1478 File Settings; core/file_settings).
+    file_settings: list = field(default_factory=list)
 
 
 def sanitize_xml(raw_bytes: bytes) -> str:
@@ -549,49 +556,78 @@ def _merge_catalog_xml(dest_xml: dict, dest_meta: dict, src_xml: dict, src_meta:
             meta[target] = (ident, _id_key, is_projection)
 
 
-# Strict schema-version fence (packet 074). CORPUSfm runs a tight, validated window — FileMaker's
-# schema XML is NEAR-additive (FM 2026 retired two supplemental catalogs — packet 1284; see
-# _harvest_inline_supplemental), so we support exactly the versions we've built + validated against
-# and REJECT anything outside it (a partial parse that LOOKS complete is a user trap; a clean
-# rejection is honest). When a new FileMaker version ships, we build support and release an update.
-#   FLOOR  = FM 21 (FM 21.1.2 emits schema 2.2.2.0; kept generous at 2.2.x to cover every FM 21/22
-#            point release — the <DDR_INFO> gate below is the real FM-21 floor for FM 17-20).
-#   CEILING = FM 2026 (schema 2.3.0.0), the newest validated.
+# Schema-version policy. Packet 074 made the validated window a strict fence on BOTH sides; packet
+# 1476 (developer ruling, 2026-11-18) keeps the FLOOR strict and turns the CEILING into a notice
+# threshold. FileMaker 26.1.1 (schema 2.3.0.1) was rejected outright although every item of two real
+# exports read cleanly — the fence was refusing a file CORPUSfm could read. A schema newer than the
+# validated ceiling is now parsed through the newest shipped mapping and carries a persisted
+# compatibility notice naming the source schema and the mapping used; it never claims full support.
+# Structural safety still rejects: malformed XML, an unrecognised root, a missing DDR gate, and — for
+# a schema beyond the ceiling, where the mapping is unverified — a root without the Structure the
+# mapping reads.
+#   FLOOR   = FM 21 (FM 21.1.2 emits schema 2.2.2.0; kept generous at 2.2.x to cover every FM 21/22
+#             point release — the <DDR_INFO> gate below is the real FM-21 floor for FM 17-20).
+#   VALIDATED CEILING = FM 26.1.1 (schema 2.3.0.1), the newest validated against real exports.
 _SCHEMA_FLOOR = (2, 2, 0, 0)
-_SCHEMA_CEILING = (2, 3, 0, 0)
+_SCHEMA_VALIDATED_CEILING = (2, 3, 0, 1)
+SCHEMA_VALIDATED_CEILING = "2.3.0.1"
 
 
-def _check_version_fence(root: ET.Element, label: str) -> None:
-    """Reject a schema version outside the validated [2.2.0.0, 2.3.0.0] window with a distinct,
-    actionable message (too-new vs too-old), before we try to parse it."""
-    from corpusfm.core.schemas.registry import _version_tuple
+def _check_version_fence(root: ET.Element, label: str) -> dict:
+    """Apply the schema-version policy before parsing.
+
+    Older than the floor → ValueError ("FM 21+ required"). Within the validated window → ``{}``.
+    Newer than the validated ceiling → a compatibility notice dict (source schema, mapping used,
+    validated ceiling, message) — the caller persists it; ingestion proceeds."""
+    from corpusfm.core.schemas.registry import _version_tuple, resolved_schema_version
     ver = root.get("version", "")
     if not ver:
-        return  # absence is handled elsewhere (detect_version raises; the bytes path fails on empty config)
+        return {}  # absence is handled elsewhere (detect_version raises; the bytes path fails on empty config)
     vt = _version_tuple(ver)
-    if vt > _SCHEMA_CEILING:
-        raise ValueError(
-            f"'{label}' is from a newer FileMaker version than this CORPUSfm has been validated "
-            f"against (schema {ver}, newer than 2.3.0.0). Update CORPUSfm to ingest this file."
-        )
     if vt < _SCHEMA_FLOOR:
         raise ValueError(
             f"'{label}' is from a FileMaker version older than CORPUSfm supports "
             f"(schema {ver}, older than 2.2.0.0). FileMaker 21+ is required."
         )
+    if vt <= _SCHEMA_VALIDATED_CEILING:
+        return {}
+    mapping = resolved_schema_version(ver)
+    return {
+        "source_schema": ver,
+        "mapping_schema": mapping,
+        "validated_ceiling": SCHEMA_VALIDATED_CEILING,
+        "notice": (
+            f"Schema {ver} is newer than the newest schema this CORPUSfm has been validated against "
+            f"({SCHEMA_VALIDATED_CEILING}). It was read with the {mapping} mapping and is not fully "
+            f"validated: content FileMaker added in this version may be missing from rendered text, "
+            f"search, references or gap reports. The source XML is unchanged."
+        ),
+    }
 
 
-def _validate_import(root: ET.Element, label: str) -> None:
-    """Gate imported XML on root element, schema-version window, and FM version floor.
+def _require_structure(root: ET.Element, label: str) -> None:
+    """A schema beyond the validated ceiling must still carry the SaveAsXML skeleton its fallback
+    mapping reads. Without it the parse would produce a confidently EMPTY artifact."""
+    structure = root.find("Structure")
+    if structure is None or len(structure) == 0:
+        raise ValueError(
+            f"'{label}' declares schema {root.get('version', '?')}, newer than CORPUSfm has validated, "
+            f"and has no <Structure> content CORPUSfm can read. It was not ingested."
+        )
 
-    Version fence (packet 074): the schema version must fall in the validated [2.2.0.0, 2.3.0.0]
-    window — newer is rejected (not silently down-mapped), older than FM 21 is rejected.
+
+def _validate_import(root: ET.Element, label: str) -> dict:
+    """Gate imported XML on root element, schema-version floor, structure, and FM version floor.
+
+    Version policy (packet 1476, superseding packet 074's strict ceiling): older than FM 21 is
+    rejected; newer than the validated ceiling is ingested with the compatibility notice this
+    returns (``{}`` inside the validated window), provided the root carries a Structure to read.
 
     FMSaveAsXML (DDR): must carry Has_DDR_INFO="True" or a <DDR_INFO> child element,
     which FM 21+ always produces when "Include details for analysis tools" is checked.
     Files from FM 17-20 lack DDR_INFO and are hard-rejected here.
 
-    FMAdd_on: Has_DDR_INFO="False" by design — DDR gate skipped, but the version fence still applies.
+    FMAdd_on: Has_DDR_INFO="False" by design — DDR gate skipped, but the version policy still applies.
 
     Raises ValueError with a user-actionable message on any violation.
     """
@@ -602,15 +638,17 @@ def _validate_import(root: ET.Element, label: str) -> None:
             f"Unrecognised root element <{tag}> in '{label}'. "
             f"Expected <{EXPECTED_ROOT}> (DDR export) or <{ADDON_ROOT}> (addon XML)."
         )
-    _check_version_fence(root, label)
+    compatibility = _check_version_fence(root, label)
+    if compatibility:
+        _require_structure(root, label)
     if tag == ADDON_ROOT:
-        return  # Has_DDR_INFO="False" is expected; skip DDR version gate
+        return compatibility  # Has_DDR_INFO="False" is expected; skip DDR version gate
 
     # DDR gate: FM 21+ required
     if root.get("Has_DDR_INFO") == "True":
-        return
+        return compatibility
     if root.find("DDR_INFO") is not None:
-        return
+        return compatibility
     raise ValueError(
         f"'{label}' was exported without analysis detail (Has_DDR_INFO missing or False). "
         "Re-export from FileMaker 21+ with 'Include details for analysis tools' checked."
@@ -627,6 +665,7 @@ def load_file(xml_path_or_bytes, label: str) -> ParseResult:
     Returns:
         ParseResult; is_addon=True when source is FMAdd_on XML.
     """
+    root = None
     if isinstance(xml_path_or_bytes, (str, Path)):
         xml_path = Path(xml_path_or_bytes)
         config, schema_version, schema_warning = resolve_parser_config(xml_path)
@@ -634,9 +673,8 @@ def load_file(xml_path_or_bytes, label: str) -> ParseResult:
             raw = fh.read()
     else:
         raw = xml_path_or_bytes
-        text = sanitize_xml(raw)
-        root_probe = ET.fromstring(text)
-        version = root_probe.attrib.get("version", "")
+        root = ET.fromstring(sanitize_xml(raw))
+        version = root.attrib.get("version", "")
         from corpusfm.core.schemas.registry import load_mapping_config
         config, schema_warning = load_mapping_config(version) if version else ({}, "No version attribute found")
         schema_version = version
@@ -644,9 +682,9 @@ def load_file(xml_path_or_bytes, label: str) -> ParseResult:
         # otherwise parse into a structurally-valid but EMPTY artifact and be stored as SUCCESS with no
         # diagnostic. Fail loudly instead — the file-path branch already raises via detect_version; the
         # bytes path (the ingestion path) must match. Empty catalogs ⟺ no usable mapping resolved.
-        if root_probe.tag in ("FMSaveAsXML", "FMAdd_on") and not config.get("catalogs"):
+        if root.tag in ("FMSaveAsXML", "FMAdd_on") and not config.get("catalogs"):
             raise ValueError(
-                f"Cannot parse this {root_probe.tag}: no schema mapping resolved "
+                f"Cannot parse this {root.tag}: no schema mapping resolved "
                 f"({'no version attribute on the root' if not version else 'unknown version ' + version}). "
                 f"Re-export from FileMaker: File → Save a Copy as XML → Include details for analysis tools."
             )
@@ -659,9 +697,9 @@ def load_file(xml_path_or_bytes, label: str) -> ParseResult:
     calcs_cfg    = config.get("calcs_catalog", {})
     options_cfg  = config.get("options_catalog", {})
 
-    text = sanitize_xml(raw)
-    root = ET.fromstring(text)
-    _validate_import(root, label)
+    if root is None:
+        root = ET.fromstring(sanitize_xml(raw))
+    schema_compatibility = _validate_import(root, label)
     is_addon = root.tag == "FMAdd_on"
     metadata = dict(root.attrib)
 
@@ -731,4 +769,6 @@ def load_file(xml_path_or_bytes, label: str) -> ParseResult:
         options_xml=options_xml,
         layout_nav_xml=layout_nav_xml,
         is_addon=is_addon,
+        schema_compatibility=schema_compatibility,
+        file_settings=_file_settings.capture(root),
     )

@@ -229,15 +229,17 @@ FM_DATABASE="CORPUSfm_DB"
 # relocatable + manylinux-compatible. Everything is PINNED (exact version + release tag + SHA256);
 # "latest" is never fetched. A future version bump = re-pin these three + regenerate the Linux lock.
 # NOT free-threaded/no-GIL, NOT the experimental JIT — the standard optimized build.
-PY_FULL="3.13.16"            # pinned CPython
-PY_PBS_TAG="20261001"        # pinned python-build-standalone release
+PY_FULL="3.13.18"            # pinned CPython
+# Exact maintained pip, shared by all installer and recovery bootstrap routes.
+PIP_VERSION="26.3"
+PY_PBS_TAG="20261110"        # pinned python-build-standalone release
 PY_BASE="$INSTALL_DIR/python"
 PY_HOME="$PY_BASE/$PY_FULL"  # VERSIONED dir → a built venv references a STABLE path across bumps
 PY_BUNDLED="$PY_HOME/bin/python3"
 # Arch-specific pinned asset + SHA256 (FMS 2024 Linux matrix = AMD64/ARM64).
 case "$(uname -m)" in
-    x86_64|amd64)  PY_ARCH="x86_64";  PY_SHA256="b55f90dfb060e998a47e4a811dae46aaa27b923244044bbcf88de5e57a5fa4c7" ;;
-    aarch64|arm64) PY_ARCH="aarch64"; PY_SHA256="e662f77a0c908d8f9555af85fb7fe636a7c34b0c86adc141f0f7b571bbaea6fd" ;;
+    x86_64|amd64)  PY_ARCH="x86_64";  PY_SHA256="50c774f6674740739f791c05a9177ed03e2fe02abebda9bca3512eb7309b37cc" ;;
+    aarch64|arm64) PY_ARCH="aarch64"; PY_SHA256="d25a65036d5e149db902fa52ad65878d0c00e9301360ec197832f99063087e9e" ;;
     *)             PY_ARCH="";        PY_SHA256="" ;;
 esac
 PY_ASSET="cpython-${PY_FULL}+${PY_PBS_TAG}-${PY_ARCH}-unknown-linux-gnu-install_only.tar.gz"
@@ -2177,7 +2179,7 @@ prepare_package_recovery_runtime() {
     venv="$root/venv"
     "$python" -m venv "$venv" \
         || die "The temporary recovery venv could not be created; the journal remains untouched."
-    "$venv/bin/pip" install --upgrade pip >>"$CFM_LOG" 2>&1 \
+    "$venv/bin/pip" install "pip==$PIP_VERSION" >>"$CFM_LOG" 2>&1 \
         || die "The temporary recovery pip bootstrap failed; the journal remains untouched."
     req="$CFM_RUNTIME_ROOT/installer/requirements-server.txt"
     pytag="$("$venv/bin/python" -c 'import sys;print(f"py{sys.version_info.major}{sys.version_info.minor}")')"
@@ -2288,12 +2290,28 @@ if fms_present; then
     # expected); anything else (000/404/500/502/…) = not ready. We never auto-enable it (no FMS
     # auto-toggle — the operator enables it, deliberately). The Data API is NOT required here: it's a
     # runtime dependency of the Jobs DDR-pull only (fms_client), not of install/bootstrap.
+    # FMS WEB-FRONT PREFLIGHT (packet 1468, read-only, runs FIRST): OData is served THROUGH the FMS
+    # HTTPS web front, so "no OData" has two different causes with two different remedies. Any real
+    # HTTP status from https://localhost/ (even 401/404/500/502) proves the web front answered; only
+    # TCP/TLS failure or timeout (curl reports 000) means it is down — and then enabling OData is the
+    # WRONG advice. curl prints 000 AND exits non-zero on no response, so the status is judged by its
+    # text only (`|| true`, never `|| echo 000`, which would yield 000000). We never start, restart,
+    # enable or reconfigure FMS.
+    _fms_web_help="Confirm FileMaker Server is fully started and its HTTPS web server is running on port 443 (it serves the Admin Console and OData), then re-run. This is not an OData setting; the installer does not start, restart or reconfigure FileMaker Server."
+    info "Checking FileMaker Server HTTPS web front (https://localhost/)..."
+    _web_pre=$(curl -sk -o /dev/null -w "%{http_code}" --connect-timeout 5 --max-time 15 \
+        "https://localhost/" 2>/dev/null) || true
+    case "$_web_pre" in
+        [1-5][0-9][0-9]) ok "FileMaker Server HTTPS web front answered (HTTP $_web_pre)" ;;
+        *) die "FileMaker Server's HTTPS web front gave no HTTP response at https://localhost/ (connection refused, TLS failure or timeout). $_fms_web_help" ;;
+    esac
     info "Checking OData API (required for the FileMaker storage backend)..."
     _odata_pre=$(curl -sk -o /dev/null -w "%{http_code}" --connect-timeout 5 --max-time 15 \
-        "https://localhost/fmi/odata/v4/" 2>/dev/null || echo "000")
+        "https://localhost/fmi/odata/v4/" 2>/dev/null) || true
     case "$_odata_pre" in
         200|401) ok "OData API enabled (HTTP $_odata_pre)" ;;
-        *) die "OData API is required but not responding (HTTP $_odata_pre). Enable it in the FM Server Admin Console (https://localhost/admin-console → Configuration → Connectivity → FileMaker OData API → Enable), then re-run." ;;
+        [1-5][0-9][0-9]) die "OData API is required but not responding (HTTP $_odata_pre). Enable it in the FM Server Admin Console (https://localhost/admin-console → Configuration → Connectivity → FileMaker OData API → Enable), then re-run." ;;
+        *) die "FileMaker Server's HTTPS web front stopped answering during the OData check (no HTTP response). $_fms_web_help" ;;
     esac
 
     # fmsadmin group (NON-FATAL — never blocks the install). The install runs as ROOT, and root drives
@@ -3195,7 +3213,7 @@ VENV_STAGE="$INSTALL_DIR/venv.new"
 rm -rf "$VENV_STAGE"
 info "Building replacement venv from bundled CPython $PY_FULL..."
 cfm_run "venv create" "$PY_BUNDLED" -m venv "$VENV_STAGE" || die "Could not create the venv from bundled Python ($PY_BUNDLED)."
-cfm_run "pip self-upgrade" "$VENV_STAGE/bin/pip" install --upgrade pip || die "pip self-upgrade failed in the staged venv — old app left running."
+cfm_run "pip (exact)" "$VENV_STAGE/bin/pip" install "pip==$PIP_VERSION" || die "pip $PIP_VERSION could not be installed in the staged venv — old app left running."
 # Build the venv from the repo we are installing FROM (always present), not the not-yet-synced
 # src/ — so the staging happens before the Source section. Box-validated dependency lock, keyed to
 # the bundled interpreter (constraints-server-py<MAJ><MIN>.txt). Apply only the lock that MATCHES;

@@ -1,0 +1,9 @@
+{
+  "package": "anthropic",
+  "version": "2.12.0",
+  "wheel": "anthropic-2.12.0-py3-none-any.whl",
+  "wheel_sha256": "8631e3880ee18b0f87ce61d5d08e67804200463cf27c4182024715e232c99ba6",
+  "longest_member": "anthropic/types/beta/organization/claude_code/managed_settings/beta_claude_code_managed_settings_organization_mode_param.py",
+  "member_length": 123,
+  "source": "https://files.pythonhosted.org/packages/4a/a6/1cde7a75d1be07582f6b3c2dd12ddba9d1fb278f5b9685f30dbf6b39dc2c/anthropic-2.12.0-py3-none-any.whl"
+}

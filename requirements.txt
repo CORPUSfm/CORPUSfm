@@ -4,8 +4,16 @@ uvicorn
 requests
 pyyaml
 anthropic
-chromadb
-gitpython
+# Vector index: VecturaDB, a Chroma-API-compatible fork that ships the same `chromadb` import package, replaces
+# the `chromadb` distribution (2026-11-19 candidate, pending private-VM validation; rc10.post1 is a preview).
+# Exact pin because a range would not select a pre-release. Never install the `chromadb` distribution beside
+# it — both own the same files; an existing environment must `pip uninstall chromadb` first.
+VecturaDB==1.0.0rc10.post1
+# Security floors matching installer/requirements-server.txt (2026-11-23 web/auth/network candidate, pending
+# private-VM validation): GitPython 3.2.1 closes the 3.1.51-3.2.1 injection advisories on the git-export path;
+# cryptography 50.0.0 fixes GHSA-g6cj-pr64-35w5 (PKCS#7 decrypt, not called by CORPUSfm). filelock is imported
+# directly (OAuth serialization, vector-index locks), so it is declared; 4.x was reviewed against those call sites.
+gitpython>=3.2.1
 psutil
 pytest
 croniter
@@ -20,9 +28,21 @@ croniter
 # right on its own terms, not because that incident showed the resolver drifting.
 # The installer repository owns the exact platform locks; this file is the
 # application's dependency input.
-fastmcp>=3.4.2
+#
+# Raised 2026-11-19 to the security candidate: 3.4.10 fixes GHSA-7xgj-8392-5q4r on the 3.x
+# line. Moved 2026-11-23 to the FastMCP 4 / MCP 2 candidate (pending private-VM validation;
+# evidence/1478-fastmcp4-mcp2-migration-candidate.md): 4.2.5 is the current stable release and pulls
+# mcp 2.3.0 + mcp-types 2.3.0 + httpx2 >= 2.10. The application source still runs on 3.4.x, so this
+# floor records what is validated, not an API cliff. The upper bound keeps FastMCP 5 deliberate.
+fastmcp>=4.2.5,<5
 pyinstaller
-cryptography
+# cryptography publishes no macOS x86_64 wheel from 49.0.0 on, so Intel macOS alone is held on 48.0.1, the last
+# release with one (advisory disposition: evidence/1478-mac-intel-cryptography-candidate.md). The markers are
+# mutually exclusive; Linux, Windows and Apple silicon keep the 50.0.0 floor. <49 keeps an unpinned Intel install
+# off source-only releases. Keep identical to installer/requirements-server.txt.
+cryptography>=50.0.0; platform_system != "Darwin" or platform_machine != "x86_64"
+cryptography>=48.0.1,<49; platform_system == "Darwin" and platform_machine == "x86_64"
+filelock>=4.3,<5
 defusedxml
 
 # In-app documentation rendering (Documentation page)
@@ -34,4 +54,4 @@ markdown-it-py>=3.0,<5
 # installed box's own update classifier rates any change to THIS file as dependency_runtime -- which is
 # exactly that route. The release tooling (tools/runtime_contract.py) recomputes the digest from the
 # paired installer source and refuses a mismatch, so this line cannot go stale.
-# corpusfm-installer-runtime-contract: cpython=3.13.16 contract_sha256=774cb49e666a000e4fb7e56e6d7f9a79ec1950d1c4b65bc1eec303a295a3af0e
+# corpusfm-installer-runtime-contract: cpython=3.13.18 contract_sha256=c3b7ae734ded9bd8d35d9f4f08ec3d9dd399b0f2bc88528012f6a18fd80c94eb

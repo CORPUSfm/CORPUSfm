@@ -90,6 +90,10 @@ class LayoutObjectInfo:
     #: consumer and `to_dict()` keep their shape. A computed/original/current destination is labelled
     #: dynamic rather than converted into a named target.
     actions: list = _dcfield(default_factory=list)
+    #: A table-view column's declared control style ("Edit Box", "Container", …). FileMaker 26.1.1
+    #: started declaring it on every `TableViewLayoutObject`; it is metadata ABOUT the column, never
+    #: the column's identity (packet 1476). Empty for every other object form.
+    control_style: str = ""
 
     @property
     def anchors(self) -> list:
@@ -109,6 +113,7 @@ class LayoutObjectInfo:
             "cond_format_calcs": self.cond_format_calcs,
             "options": self.options,
             "anchors": self.anchors,
+            "control_style": self.control_style,
         }.items() if v not in ("", None, 0, []) or k == "type"}
 
 
@@ -244,9 +249,17 @@ def _decode_object(obj, z: int) -> "LayoutObjectInfo":
         "LayoutObjectReference": "PlacedObject",
         "LayoutObject": "PlacedObject",
     }.get(obj.tag, "Unknown")
+    # A table-view column keeps ONE identity across exporters (packet 1476). FileMaker 26.1.1 declares
+    # a control `type` on all 866 measured columns and adds <Bounds>/<Display>/<Options>; 26.0.3
+    # declared none of them. Taking the declared type as the identity turned exporter enrichment into
+    # 170 false layout changes. The style is kept as metadata, and the column's control <Bounds> and
+    # <Options> describe the column, not a placement on the layout — reading them as layout geometry
+    # would draw every column on the wireframe and feed it to the anchoring Diff.
+    column = obj.tag == "TableViewLayoutObject"
     info = LayoutObjectInfo(
-        type=declared or default, name=obj.get("name", ""),
-        z=z, bounds=_bounds(obj),          # optional: table-view columns carry no <Bounds>
+        type=default if column else (declared or default), name=obj.get("name", ""),
+        z=z, bounds=None if column else _bounds(obj),
+        control_style=declared if column else "",
     )
     info.hide = _own_calc(obj, "Hide")
     info.placeholder = _own_calc(obj, "Placeholder")
@@ -261,7 +274,7 @@ def _decode_object(obj, z: int) -> "LayoutObjectInfo":
             txt = (ct.text or "").strip() if ct is not None and ct.text else ""
             if txt:
                 info.cond_format_calcs.append(txt)
-    opt_el = obj.find("Options")
+    opt_el = None if column else obj.find("Options")
     if opt_el is not None and (opt_el.text or "").strip().lstrip("-").isdigit():
         info.options = int(opt_el.text.strip())
 

@@ -31,8 +31,9 @@ ONE_LINE_PARAM_MAX = 100  # truncate individual param values beyond this length
 
 # Block classification (opener / continue / closer) is driven ENTIRELY by the structure catalog's
 # per-step `block_role` (packet 072-A / 074) — the former hardcoded frozensets were retired. FM's
-# schema is purely additive and fenced to [2.2.0.0, 2.3.0.0], so block roles are identical across
-# the supported window; we load the map once from the latest structure catalog. A future FM block
+# schema is near-additive and validated over [2.2.0.0, 2.3.0.1] (a newer schema is read with a
+# compatibility notice, packet 1476), so block roles are identical across the validated window; we
+# load the map once from the latest structure catalog. A future FM block
 # construct is supported by adding its step to structure_catalog.yaml — no code change, no drift
 # guard to keep in sync. (The maintainer is the guard; a new nesting step absent from the YAML
 # renders flat and self-signals the update, per the gap analyzer.)
@@ -147,7 +148,16 @@ def _extract_params(
             # by-name case as an empty "".
             value = ""
             for alt in spec["alts"]:
-                raw = _extract(step_elem, alt["xpath"], alt.get("attr"))
+                if "present" in alt:
+                    # A marker element (e.g. an empty <Delete/>) carries no text to extract; its
+                    # existence is the value.
+                    try:
+                        found = step_elem.find(alt["xpath"])
+                    except (KeyError, SyntaxError):
+                        found = None
+                    raw = alt["present"] if found is not None else ""
+                else:
+                    raw = _extract(step_elem, alt["xpath"], alt.get("attr"))
                 if raw:
                     value = alt.get("prefix", "") + raw + alt.get("suffix", "")
                     break

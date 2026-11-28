@@ -391,17 +391,41 @@ scope on purpose (see the tier table above).
 
 ## Conventions (locked)
 
-- **Dependency pinning** — pin the **interpreter** (CPython **3.13.16**, both platforms — Linux
-  bundles python-build-standalone, Windows the python.org embeddable, both SHA256-pinned) for
-  reproducibility. **Every executable input the Windows installer downloads and then extracts or
-  executes — the embeddable Python, `get-pip.py`, MinGit and WinSW — is an exact record of URL,
+- **Dependency pinning** — pin the **interpreter** (CPython **3.13.18**, both platforms, one provider:
+  python-build-standalone release `20261110` `install_only`, SHA256-pinned per platform asset) for
+  reproducibility. Windows extracts its archive only with the in-box `System32\tar.exe` into a stage
+  under the install root. **Before anything is written** it refuses unsafe member names, every member
+  that is not a regular file (symlink, hardlink, directory, special; judged from libarchive's anchored
+  `tar -tv` type character), and a stage or stage parent below that root that is a reparse point; after
+  extraction it refuses any link, missing layout file or archive-supplied `._pth`, and writes
+  `python313._pth` itself (`Lib`, `DLLs`, `.`, `Lib\site-packages`, the bound source, `import site`)
+  so the interpreter stays isolated and source-bound; the live runtime is replaced only after the
+  stage is proven. **Every executable input the Windows installer downloads and then extracts or
+  executes — the Python runtime archive, `get-pip.py`, MinGit and WinSW — is an exact record of URL,
   byte size and SHA-256 stored in `install.ps1`.** There is no `releases/latest` lookup, no fallback
   to another asset or URL, and the stored SHA-256 (not URL shape or an API digest) is the trust
   decision. Each input is acquired into installer-owned temporary state and verified **before the
   first service stop or installed-state mutation** (the pre-stop staging step), and re-hashed at the
   moment of use; a mismatch deletes the download and refuses. The packaged recovery runtime and the
-  installed runtime share one `get-pip.py` record. An already-installed MinGit or WinSW is not
-  replaced merely because a newer release is now pinned.
+  installed runtime share one `get-pip.py` record. An already-installed WinSW is not replaced merely
+  because a newer release is now pinned. The **CORPUSfm-managed MinGit** (`<InstallDir>\git` only;
+  a user/system Git elsewhere is never consulted or touched) is version-aware: its record carries the
+  verified `Version`, and a managed copy that is absent, **older than the verified record**, or does not
+  report a version is replaced; an equal or newer copy is kept (never downgraded) and nothing is
+  downloaded. Replacement extracts the verified bytes to `git.staged`, requires that copy to report the
+  record's version, then renames `git` -> `git.previous` -> promotes `git.staged` -> removes
+  `git.previous`. A managed git.exe that exits non-zero counts as unreadable. A `git.staged` or
+  `git.previous` left by an earlier run that cannot be cleared refuses before anything is extracted or
+  renamed (the live copy untouched). Every other failure leaves or restores the existing copy; if a
+  failed promotion cannot move it back, the installer says so and names `git.previous`, where it is
+  retained. A rerun retries, and an interrupted swap is researched read-only through `git.previous`
+  and restored in phase 10
+  (`tests/test_windows_managed_mingit_1478.py`).
+  **pip is exact:** every bootstrap route installs exactly the maintained pip (`PIP_VERSION` in
+  `install.sh`, `$script:PipVersion` in `install.ps1`, equal to the pip the get-pip record
+  embeds): the Linux staged and recovery venvs, the Windows pip step, and both Windows get-pip
+  bootstraps (get-pip otherwise appends an unpinned `pip`). No route floats with `--upgrade pip`.
+  A pip bump changes those three values and the get-pip record together (`tests/test_exact_pip_1478.py`).
   **Bump procedure:** independently download the candidate; record its exact URL, size and SHA-256
   (and publisher metadata, e.g. a release digest or immutable-release flag, when it exists); change
   URL, size and digest of that record together in one reviewed change; rerun the identity tests and
@@ -804,7 +828,7 @@ path; an active optional Claris front uses the exact executor transaction above 
 |---|---|---|---|
 | Service manager | systemd units | WinSW services | OS-native process supervision |
 | Reverse proxy | nginx — FMS **owns** it; edit FMS's config in place (re-applied on FMS upgrade) | default IIS = **isolated IIS application(s)** in our own `web.config` (never FMS's shared rewrite); optional Claris **nginx** front (`Use Nginx Web Server`, FMS 2025+) = one **`###CORPUSFM` marked include** in the unique 443 server block. An inactive Claris front uses the ordinary byte-safe publish/remove transaction. An active Claris front uses only the executor's explicit active verbs, which bind write → parse → reload and byte-exact restore → restorative reload into one refusal-capable transaction. | FMS bundles nginx (Linux always; Windows optional from FMS 2025). Windows default is the OS's IIS; editing IIS's *shared* rewrite config breaks FMS `/fmi/` (500.50), so under nginx the narrow marked-include is the sanctioned managed-config exception (packet 1176 proved no vendor drop-in exists). |
-| Python delivery | system `python3` + venv | **embeddable Python ZIP** (no venv) | the Windows MSI installer leaves machine-wide registration a file-delete can't undo → reinstall trap; embeddable = extract-and-delete, always clean |
+| Python delivery | bundled python-build-standalone CPython + venv | the **same python-build-standalone CPython**, extracted to `python\` with an installer-written `._pth` (no venv) | the Windows MSI installer leaves machine-wide registration a file-delete can't undo → reinstall trap; a relocatable archive = extract-and-delete, always clean |
 | Privilege | `sudo` helper scripts + sudoers | service account / ACLs | no `sudo` on Windows |
 | Web-server reload | `fmsadmin restart httpserver` | IIS publication needs no reload. Active Claris nginx uses only the bounded installer-owned `nginx -t` then `nginx -s reload` transaction above; inactive Claris publication performs no reload. | the isolated IIS app applies without restarting FMS; Windows Claris has no working Admin API lifecycle verb on the observed FMS release, so the exact FMS-owned nginx process is reloaded without exposing general process control |
 

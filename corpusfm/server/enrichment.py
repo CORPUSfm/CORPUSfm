@@ -14,6 +14,7 @@ parity).
 from __future__ import annotations
 
 import logging
+import time
 
 log = logging.getLogger("corpusfm.enrichment")
 
@@ -85,21 +86,29 @@ def summarize_one(be, uuid: str, *, on_progress=None, should_cancel=None) -> int
     """Generate + store AI one-line summaries for one artifact. Raises if no provider is configured
     or the provider call fails (the worker parks the record). ``should_cancel`` is polled per object
     (packet 1155) — on a cooperative Stop, generate_summaries returns the partial dict gathered so far,
-    which is stored (summaries are additive; a partial set is valid, nothing to undo)."""
+    which is stored (summaries are additive; a partial set is valid, nothing to undo).
+
+    Source freshness (packet 1478): a source-only ticket — no embedding configuration involved — is
+    captured BEFORE the artifact is loaded, and the summaries persist only under the UUID's source lock
+    while that ticket is current. A re-ingest that replaced the content meanwhile (it holds the same lock
+    through its own summary clear) makes this raise ``SourceChanged`` and store nothing."""
     from corpusfm.app.app_config import load_app_config
     from corpusfm.server.ai import generate_summaries
+    from corpusfm.server.ai.vector_index import capture_source_ticket, source_persistence
     provider = summary_provider()
     if provider is None:
         raise RuntimeError("No AI summary (chat) provider configured.")
     cfg = load_app_config()
     budget = int(getattr(cfg, "ai_summary_max_content_chars", 12000) or 0)
     include_xref = bool(getattr(cfg, "ai_summary_include_xref", False))
+    ticket = capture_source_ticket(uuid)
     artifact = be.load_artifact(uuid)
     summaries = generate_summaries(artifact, provider, on_progress=on_progress,
                                    should_cancel=should_cancel,
                                    max_content_chars=budget, include_xref=include_xref)
     if summaries:
-        be.store_summaries(uuid, summaries)
+        with source_persistence(ticket):
+            be.store_summaries(uuid, summaries)
     record_enrichment_event(be, uuid, "summaries")
     from corpusfm.server.ai.summarize import summarizable_items
     # None when the content has nothing to summarise: an empty result is then not a provider failure.
@@ -176,9 +185,15 @@ class _IndexingFailure:
     def __exit__(self, kind, exc, tb):
         if exc is None or isinstance(exc, IndexStageError):
             return False
-        from corpusfm.server.ai.vector_index import SummaryLayerDeferred
+        from corpusfm.server.ai.vector_index import (
+            IndexBuildSuperseded, NativeIndexUnavailable, SummaryLayerDeferred)
         if isinstance(exc, SummaryLayerDeferred):
             return False
+        if isinstance(exc, IndexBuildSuperseded):
+            raise IndexStageError("superseded", str(exc)) from exc
+        if isinstance(exc, NativeIndexUnavailable):
+            raise IndexStageError("native_unavailable", "The search-index runtime cannot publish an index "
+                                  "atomically (no native transaction); nothing was changed.") from exc
         log.warning("index: indexing failed: %s", exc, exc_info=(kind, exc, tb))
         if _unreachable(exc):
             raise IndexStageError("provider_unreachable", "The embedding provider could not be reached.") from exc
@@ -192,48 +207,107 @@ def index_one(be, uuid: str, *, on_progress=None, should_cancel=None) -> None:
     deterministic rendered text; summaries are NOT consulted). Raises if the embedder is unconfigured
     or the embedding call fails. ``on_progress`` (packet 1003) is called between embedding batches as a
     liveness tick; ``should_cancel`` is polled there too — when it returns True **at a batch boundary**
-    the indexer stops with a PARTIAL index the caller should clean up. A cancel that arrives after the
-    final batch never reaches the poll, so the index COMPLETES normally — the caller must key its
-    cleanup on whether the poll actually fired, not on a post-hoc "was a cancel requested?" (see the
-    index handler's ``stopped_early`` flag; packet 1000 re-sweep)."""
-    idx = live_index()
-    file_name, timestamp, _name = index_key(be, uuid)
-    hook = _batch_hook(on_progress, should_cancel)
-    meta = be.get_artifact_meta(uuid)
-    if meta is not None and not getattr(meta, "is_schema", False):
-        # A DELIVERABLE has no gz-pickled Artifact — index its text instead (packet 1035).
-        _index_deliverable(be, uuid, meta, file_name, timestamp, idx, hook)
-    else:
-        artifact = be.load_artifact(uuid)     # a storage read failure is not an indexing failure
-        with _IndexingFailure():
-            idx.index_artifact(uuid, file_name, timestamp, artifact, should_cancel=hook)
+    the private build stops and NOTHING is published: the previous slice (if any) is untouched and a
+    first build stays owed (packet 1478 native publication); the caller owes no cleanup. The source
+    ticket is captured before any content is read, so a source change during the build supersedes it
+    (``IndexStageError("superseded")``, retryable). The poll also runs once after the final provider
+    response, before the commit, so a cancel requested during the last request publishes nothing; only
+    one arriving while the short local commit runs is too late, and the index then COMPLETES normally —
+    whether the poll actually fired (``stopped``) decides if completion telemetry is recorded."""
+    from corpusfm.server.ai.index_telemetry import IndexTelemetry, bound
+    detail = _publication_diagnostics_enabled(be)          # read ONCE, before the measured duration
+    clock = time.monotonic
+    started = clock()
+    tel = IndexTelemetry(clock, started, publication_detail=detail)
+    with bound(tel):
+        done, stopped = _index_one_raw(be, uuid, on_progress, should_cancel, tel)
+        if done and not stopped and tel.published:
+            ended = clock()
+            tel.finish(ended)
+            _record_indexing_stats(be, uuid, ended - started, tel)
     record_enrichment_event(be, uuid, "indexing")
 
 
-def _index_deliverable(be, uuid, meta, file_name, timestamp, idx, hook) -> None:
+def _publication_diagnostics_enabled(be) -> bool:
+    """The optional fine publication diagnostics switch (AppConfig ``index_publication_diagnostics``,
+    default OFF; evidence/1478-publication-diagnostics.md). Any read failure is OFF — diagnostics must
+    never fail or change an index run."""
+    try:
+        from corpusfm.app.app_config import load_app_config
+        return bool(load_app_config(backend=be).index_publication_diagnostics)
+    except Exception:
+        log.debug("index: publication diagnostics setting unreadable; treated as off", exc_info=True)
+        return False
+
+
+def _index_one_raw(be, uuid, on_progress, should_cancel, tel) -> tuple:
+    """The measured body of :func:`index_one`: ``(done, stopped)``."""
+    idx = live_index()
+    with _IndexingFailure():
+        ticket = idx.capture_ticket(uuid)     # BEFORE any content is read (packet 1478 source freshness)
+    tel.switch("source_load")
+    file_name, timestamp, _name = index_key(be, uuid)
+    stopped = {"v": False}
+    hook = _batch_hook(on_progress, should_cancel)
+    if hook is not None:
+        inner = hook
+
+        def hook() -> bool:
+            if inner():
+                stopped["v"] = True
+                return True
+            return False
+    meta = be.get_artifact_meta(uuid)
+    if meta is not None and not getattr(meta, "is_schema", False):
+        # A DELIVERABLE has no gz-pickled Artifact — index its text instead (packet 1035).
+        done = _index_deliverable(be, uuid, meta, file_name, timestamp, idx, hook, ticket)
+    else:
+        artifact = be.load_artifact(uuid)     # a storage read failure is not an indexing failure
+        with _IndexingFailure():
+            idx.index_artifact(uuid, file_name, timestamp, artifact, should_cancel=hook, ticket=ticket)
+        done = True
+    return done, stopped["v"]
+
+
+def _record_indexing_stats(be, uuid: str, duration: float, tel) -> None:
+    """1478 telemetry: the latest COMPLETE full raw-index duration on the record's JOR, with its
+    non-overlapping stage breakdown and counts (evidence/1478-artifact-indexing-stage-timings.md).
+    Best-effort — the index is already complete, so failing to note how long it took must not fail
+    the step."""
+    try:
+        be.update_record(uuid, {"indexing_stats": tel.stats(duration)})
+    except Exception:
+        log.warning("index: could not record indexing duration for %s", uuid, exc_info=True)
+
+
+def _index_deliverable(be, uuid, meta, file_name, timestamp, idx, hook, ticket=None) -> bool:
     """Index a stored deliverable (packet 1035): an fmClip re-parses to an Artifact (its steps carry
     rendered text, indexed per-step); an fmScript/fmCalc — or a clip that won't parse — is one text
     doc. PatchXML has no searchable content and is skipped upstream (the enqueue guard), so it should
     not reach here; if it does, the raw text is indexed harmlessly."""
+    from corpusfm.server.ai.index_telemetry import current as _telemetry
     atype = getattr(meta, "artifact_type", "")
     raw = be.load_deliverable_xml(uuid)
     if not raw:
-        return
+        return False      # nothing was indexed
     if atype == "fmClip":
         from corpusfm.ingestion.clip import ingest_clip
         try:
             artifact = ingest_clip(raw, meta.name or "clip")
         except Exception:
             artifact = None
-        # A clip that PARSES but yields no indexable items (a bare-steps XMSS clip has no ScriptCatalog
-        # object → 0 rows) must still become searchable: treat per-step indexing as done ONLY when it
-        # actually wrote docs (>0), else fall through to raw-text below (packet 1069 — an empty parse
-        # slipped past the exception-only fallback and left the clip at 0 docs / never "indexed").
+        # A clip that PARSES but yields no non-folder rendered items must still become searchable:
+        # treat per-object indexing as done ONLY when it actually wrote docs (>0), else fall through
+        # to raw text below. This guard no longer assumes a ScriptCatalog-only eligibility policy.
         if artifact is not None and idx.index_artifact(uuid, file_name, timestamp, artifact,
-                                                       should_cancel=hook) > 0:
-            return
+                                                       should_cancel=hook, ticket=ticket) > 0:
+            return True
+    tel = _telemetry()
+    tel.switch("source_load")
+    text = raw.decode("utf-8", "replace")
     idx.index_deliverable_text(uuid, file_name, timestamp, meta.name or atype,
-                               raw.decode("utf-8", "replace"), should_cancel=hook)
+                               text, should_cancel=hook, ticket=ticket)
+    return True
 
 
 def index_summaries_one(be, uuid: str, *, on_progress=None, should_cancel=None) -> None:
@@ -243,6 +317,8 @@ def index_summaries_one(be, uuid: str, *, on_progress=None, should_cancel=None) 
     when a model/schema change needs a raw reindex first, so the QUEUE record parks Restartable with
     an actionable Outcome instead of being silently dropped."""
     idx = live_index()
+    with _IndexingFailure():
+        ticket = idx.capture_ticket(uuid)     # before summaries or the artifact are read (packet 1478)
     summaries = _load_sidecar(be, uuid)
     if not summaries:
         return
@@ -250,7 +326,7 @@ def index_summaries_one(be, uuid: str, *, on_progress=None, should_cancel=None) 
     artifact = be.load_artifact(uuid)
     with _IndexingFailure():
         idx.index_summaries(uuid, file_name, timestamp, artifact, summaries,
-                            should_cancel=_batch_hook(on_progress, should_cancel))
+                            should_cancel=_batch_hook(on_progress, should_cancel), ticket=ticket)
     record_enrichment_event(be, uuid, "indexing")
 
 
@@ -270,9 +346,18 @@ def stored_index():
     return get_stored_index(load_app_config())
 
 
+def source_guard(uuid: str):
+    """The source-change guard for ``uuid`` (packet 1478) — handed to ``reingest_artifact`` so the stored
+    index is withdrawn, and in-flight builds invalidated, before the record's content is replaced. The
+    stored index is opened lazily inside the guard; a failure to withdraw stops the source write."""
+    from corpusfm.server.ai.vector_index import source_change_guard
+    return source_change_guard(uuid, stored_index, keep_intent=True, strict=True)
+
+
 def deindex_artifact_one(uuid: str) -> None:
     """De-index ONE artifact (its record uuid, all layers) — leaving siblings + same-named files intact.
-    The per-artifact inverse of index_one; used by the detail De-index action + cancel cleanup. Works on
+    The per-artifact inverse of index_one; used by the explicit De-index action and re-ingest (never by a
+    cancelled index, whose pending raw record already hides the partial slice). Works on
     the stored index even with no embedder configured (deletion embeds nothing); a no-op when there is no
     stored index at all."""
     idx = stored_index()
@@ -284,12 +369,13 @@ def index_membership(uuid: str):
     """Whether ONE artifact has a raw index: True / False, or None when it could not be read (packet
     1460). Reads the stored index even with no embedder configured. Only a store that does not exist at
     all is a definite False; one that fails to open or read is unknown, and the failure is logged with its
-    cause (packet 1461) — the caller then attempts the refresh rather than treating it as absent."""
+    cause (packet 1461) — the caller then attempts the refresh rather than treating it as absent. An
+    index a schema reset discarded still counts until it is rebuilt (packet 1478-05)."""
     try:
         idx = stored_index()
         if idx is None:
             return False
-        return idx.index_status(uuid)["raw"] > 0
+        return idx.index_status(uuid)["raw"] > 0 or idx.rebuild_owed(uuid)
     except Exception as exc:
         log.warning("index: could not read whether %s has a search index (%s); refreshing it anyway", uuid, exc)
         return None

@@ -11,7 +11,7 @@ no-op outside server mode (the test/dev path).
 
 from fastapi import APIRouter, Depends
 
-from corpusfm.app.web.auth import require_gate
+from corpusfm.app.web.auth import require_auth, require_gate
 
 from .notifications import router as notifications_router
 from .upload import router as upload_router
@@ -37,6 +37,7 @@ from .files import router as files_router
 from .users import router as users_router
 from .clip import router as clip_router
 from .access import router as access_router
+from .work import router as work_router
 
 def _gate(name: str):
     return [Depends(require_gate(name))]
@@ -66,4 +67,5 @@ router.include_router(import_queue_router, dependencies=_gate("library_mcp"))  #
 router.include_router(files_router, dependencies=_gate("automation"))
 router.include_router(users_router)                                         # already router/route-level settings
 router.include_router(clip_router, dependencies=_gate("library_mcp"))       # clipboard Paste intake (packet 1025)
+router.include_router(work_router, dependencies=[Depends(require_auth)] + _gate("library_mcp"))  # packet 1423; owner-only changes in-service
 router.include_router(access_router)                                        # external-auth config — internally _ADMIN (packet 1065)

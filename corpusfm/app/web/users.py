@@ -465,6 +465,14 @@ def delete_user(uid: str, *, acting_user_id: str = "", backend=None) -> None:
     except Exception:
         log.warning("users: OAuth cascade-delete did not complete for user %s — credentials still fail "
                     "closed (the owner no longer resolves); residue may remain", uid, exc_info=True)
+    # Cascade: the user's work history (packet 1423) — their checkouts, waypoints, recorded Diffs and
+    # explanations. Deletion only; deactivation and rename never reach here. Artifacts and Jobs stay.
+    try:
+        from corpusfm.server.work import store as work_store
+        work_store.delete_owner(e, uid)
+    except Exception:
+        log.warning("users: work-history cascade-delete did not complete for user %s; residue may "
+                    "remain", uid, exc_info=True)
 
 
 def clean_prefs(body: dict) -> dict:

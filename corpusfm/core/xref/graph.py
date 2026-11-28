@@ -67,7 +67,21 @@ _FIELD_WRITE_STEPS = frozenset({
 _DYNAMIC_DISPATCH_STEPS = {
     "Set Field By Name": "field write to a computed name",
     "Insert from URL":   "value fetched from a computed URL",
+    # FileMaker 26.1.1 (packet 1478-01). Deliberately NOT in _FIELD_WRITE_STEPS: its target is a
+    # calculated field NAME, so the only fields its formula names are reads, never the written field.
+    "Replace Field Contents by Name": "field write to a computed name",
 }
+
+#: One step, two exporter spellings (packet 1476): FileMaker 26.1.1 writes `Set Field by Name` where
+#: every earlier export wrote `Set Field By Name` — all 12 measured occurrences changed. The vocabulary
+#: above keys on the established spelling, so both produce the same write edges and the same dynamic
+#: dispatch diagnostic text; the case-sensitive match lost eight deduplicated diagnostics.
+_STEP_NAME_ALIASES = {"Set Field by Name": "Set Field By Name"}
+
+
+def _vocabulary_step_name(name: str) -> str:
+    return _STEP_NAME_ALIASES.get(name, name)
+
 
 # FM ExecuteSQL() names table-occurrence names as SQL table names, bypassing the
 # relationship graph — a data-flow blind spot. Best-effort table extraction from
@@ -1225,7 +1239,7 @@ def build_xref_graph(result: "ParseResult") -> XRefGraph:
                 field_used_in_scripts[field_ref].append(script_name)
 
         for step in script_el.iter("Step"):
-            step_name = step.get("name", "")
+            step_name = _vocabulary_step_name(step.get("name", ""))
 
             # Control-flow tracking: maintain the enclosing-condition stack so each
             # call below can record the guard it runs under.

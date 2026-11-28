@@ -30,7 +30,8 @@ artifact (workflows, security reach, the data model, AI usage) are served throug
   - **Rendered** — a readable rendering: script steps with line numbers and syntax
     highlighting, field calculations, custom-function formulas, privilege detail.
   - **Tree / Attributes / Raw** — the underlying structure and the original FileMaker XML.
-  - **Graph** (table occurrences and relationships) / **Wireframe** (layouts) where they apply.
+  - **Graph** (table occurrences and relationships) where it applies. A layout's **Rendered** tab is its
+    layout-mode design view: its own theme, literal text and placed images, with an inspector — nothing is evaluated.
 
 ## Searching
 
@@ -116,6 +117,47 @@ Every object carries its **XRef** — what it uses and what uses it. A script sh
 it calls, the scripts and triggers that call it, and the fields it touches. A field shows the
 scripts, layouts, value lists, and calculations that reference it. This is how you trace impact
 before changing anything.
+
+## Asset Catalog
+
+**Asset Catalog** lists the images embedded in the file — layout graphics and button icons — one
+entry per stored image, named by its original file name and asset ID. Each shows its type, pixel
+size, the exported streams with a digest of each, and the complete source on **Raw**.
+
+Selecting an image with **Rendered** open draws it at the top of that tab. Only the selected image is
+decoded, and only on **Rendered** — **Tree**, **Attributes** and **Raw** never decode it — and other
+catalog images are not decoded in the background. Very small images are enlarged by a whole
+factor, and the scale is stated.
+
+FileMaker often stores one image in several forms (for example a BMP with a JPEG copy, or a PDF with
+PNG and JPEG copies), with or without a file name. Explorer picks the form to show by what the data
+actually is — PNG, JPEG, BMP or SVG — trying the main form first, and says which stream it shows,
+whether it is the main form or another copy, and what else the source holds. A file name never
+decides the type. PDF data is recognised but never displayed inside the page; when a PDF has an image
+copy, that copy is shown and labelled as such, and the complete PDF stays on **Raw**. SVG images are
+cleaned first (scripts, event handlers, links, style rules and anything that would load from
+elsewhere are removed, and what was removed is listed) and every image is shown as a plain picture.
+An image with no displayable form, or one the browser cannot draw, says exactly why.
+
+**References** on an image lists every layout object that uses it, one line per use, naming the
+layout, the object and its row on that layout's **Objects** tab; a layout lists the images its objects
+use. A layout reference is linked only when exactly one image carries its asset ID and the reference
+key agrees. When several images share an ID, or an image has none, Explorer says its usage cannot be
+determined rather than calling it unused. Some exports embed each layout image directly in the
+layout instead of naming a catalog image. Explorer links such an image to a catalog image only when
+its picture data is byte-for-byte identical to one of that image's renditions (PNG, JPEG, BMP or SVG)
+and to no other image's; each line says whether it was found by **explicit reference ID** or by
+**exact image-content match**. An embedded image whose data matches several catalog images, or none,
+is not linked and is counted in the usage note — never read as "unused". Uses are worked out from
+the stored export when the Explorer is generated, so older artifacts show them without re-ingesting.
+
+On a layout's **Objects** tab, an object that holds its own embedded image has a **Show image**
+button. Clicking it shows that one image under the table — whether or not it matches a catalog image
+— cleaned and displayed the same way as on an image's **Rendered** tab, and named by its row number.
+An object with several images lets you choose between them. Nothing is decoded until you click;
+**Close**, another tab or another item releases the image. An image inside a portal or other
+container belongs to the object it sits in, not to the container. This is one image at a time, not a
+drawing of the layout.
 
 ## Dead-end analysis
 

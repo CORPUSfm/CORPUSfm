@@ -60,9 +60,13 @@ NEEDS_REINGEST_TAG = "needs-reingest"
 
 
 def _reingest_status(meta) -> str:
-    """``"required"`` while an update's mark is outstanding on a schema artifact (packet 1467)."""
+    """``"required"`` while an update's mark is outstanding on a schema artifact that CAN be re-ingested
+    (packet 1467; actionable-only since 1478). A source-less artifact keeps its stored mark — that is
+    provenance, never rewritten — but nothing user-facing calls it Needs re-ingestion."""
     from corpusfm.artifact.capabilities import is_schema_type
-    if getattr(meta, "reingest_required", "") and is_schema_type(getattr(meta, "artifact_type", "") or ""):
+    from corpusfm.server.queue_handlers import reingest_eligible
+    if (getattr(meta, "reingest_required", "") and is_schema_type(getattr(meta, "artifact_type", "") or "")
+            and reingest_eligible(meta)):
         return "required"
     return ""
 
@@ -103,40 +107,124 @@ def _inject_fm(system_tags, fm_version: str) -> list[str]:
 # ids-only vector-index read (packet 1416 — no metadata, no counts), and is cached under the vector
 # store's persistent membership generation, which every raw-membership mutation advances (packet 1415).
 # Valid across processes; never expires merely because an Artifacts page remains open.
-_indexed_cache: dict = {"uuids": None, "generation": None}
+#
+# The generation alone does not name a STORE (packet 1478 review): a copied index directory carries the
+# same native epoch token as its source. So every entry is also qualified by the configuration context it
+# was read under — the resolved index root plus the embedding endpoint/model settings, never a secret —
+# and an entry answers only a request made under that same context.
+
+
+class _MembershipCache:
+    """One immutable ``(uuids, generation, context)`` tuple, replaced whole, so a lock-free reader can never
+    pair one refresh's set with another refresh's generation. Item access and ``update`` are the long-standing
+    test seam (``_indexed_cache["generation"]``, ``_indexed_cache.update(uuids=…)``); equality compares the
+    two public fields only."""
+
+    __slots__ = ("_state",)
+
+    def __init__(self) -> None:
+        self._state = (None, None, None)
+
+    def snapshot(self) -> tuple:
+        return self._state
+
+    def publish(self, uuids, generation, context) -> None:
+        self._state = (uuids, generation, context)
+
+    def __getitem__(self, key):
+        uuids, generation, context = self._state
+        return {"uuids": uuids, "generation": generation, "context": context}[key]
+
+    def update(self, **fields) -> None:
+        uuids, generation, context = self._state
+        self._state = (fields.get("uuids", uuids), fields.get("generation", generation),
+                       fields.get("context", context))
+
+    def _public(self) -> dict:
+        uuids, generation, _context = self._state
+        return {"uuids": uuids, "generation": generation}
+
+    def __eq__(self, other) -> bool:
+        return self._public() == other
+
+    def __repr__(self) -> str:
+        return f"_MembershipCache({self._public()!r})"
+
+
+_indexed_cache = _MembershipCache()
 # A failed refresh is never trusted, but retrying it on every poll would turn a broken index into the
 # per-request pressure this cache removes. Retry at most once per window for an unchanged generation —
 # the same failure cadence the retired 60 s TTL gave.
 _INDEXED_FAILURE_RETRY_S = 60.0
-_indexed_failure: dict = {"at": None, "generation": None}
+_indexed_failure: dict = {"at": None, "generation": None, "context": None}
 # Single-flight: one request per process scans for a generation; requests that miss meanwhile wait and
 # reuse its result (packet 1415 live gate: overlapping misses each ran a full scan).
 _indexed_refresh_lock = threading.Lock()
+# The context most recently observed by any membership read. A refresh started under an older settings
+# read may still RETURN its set to its own caller, but it may not install it over the newer context.
+_latest_context: dict = {"value": None}
+
+
+def _membership_context(cfg):
+    """The configuration a membership read is valid for: resolved index root + embedding endpoint/model
+    settings. No credential is part of it. ``None`` when the root cannot be resolved — such a read is
+    served to its caller but never cached."""
+    try:
+        from corpusfm.server.ai.vector_index import resolve_index_dir
+        root = str(resolve_index_dir(cfg))
+    except Exception:
+        return None
+    return (root,) + tuple(str(getattr(cfg, name, "") or "") for name in (
+        "ai_embedding_provider", "ai_embedding_base_url", "ai_summary_base_url",
+        "ai_embedding_model", "ai_embedding_api_version"))
+
+
+def _observe_context(context) -> None:
+    if context is not None:
+        _latest_context["value"] = context
+
+
+def _may_install(context) -> bool:
+    return context is not None and context == _latest_context["value"]
 
 
 def invalidate_indexed_cache() -> None:
     """Forget the cached membership. A test and process-reset helper only: product mutations never
     call it, because the persistent generation already invalidates — and a trailing in-process clear
     could discard a result a concurrent request had just stamped with the new generation."""
-    _indexed_cache["uuids"] = None
-    _indexed_cache["generation"] = None
+    _indexed_cache.publish(None, None, None)
     _indexed_failure["at"] = None
     _indexed_failure["generation"] = None
+    _indexed_failure["context"] = None
+    _latest_context["value"] = None
     from corpusfm.server import metrics
     metrics.icache_invalidated()
 
 
-def _indexed_served_without_scan(generation, now: float):
-    """The cached UUID set when it is stamped with ``generation``; an empty set inside a failed
-    refresh's retry window for that generation; ``None`` when a read is owed."""
+def _cached_for(generation, context):
+    """The cached set when it was read under ``context`` and stamped ``generation``; else ``None``."""
+    uuids, cached_generation, cached_context = _indexed_cache.snapshot()
+    if (uuids is not None and generation is not None and generation == cached_generation
+            and context is not None and context == cached_context):
+        return uuids
+    return None
+
+
+def _in_failure_window(generation, context, now: float) -> bool:
+    failed_at = _indexed_failure["at"]
+    return (failed_at is not None and generation == _indexed_failure["generation"]
+            and context == _indexed_failure["context"] and now - failed_at < _INDEXED_FAILURE_RETRY_S)
+
+
+def _indexed_served_without_scan(generation, now: float, context=None):
+    """The cached UUID set when it is stamped with ``generation`` under ``context``; an empty set inside a
+    failed refresh's retry window for that generation; ``None`` when a read is owed."""
     from corpusfm.server import metrics
-    uuids = _indexed_cache["uuids"]
-    if uuids is not None and generation is not None and generation == _indexed_cache["generation"]:
+    uuids = _cached_for(generation, context)
+    if uuids is not None:
         metrics.icache_hit()
         return uuids
-    failed_at = _indexed_failure["at"]
-    if (failed_at is not None and generation == _indexed_failure["generation"]
-            and now - failed_at < _INDEXED_FAILURE_RETRY_S):
+    if _in_failure_window(generation, context, now):
         return frozenset()
     return None
 
@@ -161,7 +249,9 @@ def _indexed_uuids(cfg) -> frozenset:
     if not has_embedding_configured(cfg):
         return frozenset()
 
-    served = _indexed_served_without_scan(read_membership_generation(cfg), time.monotonic())
+    context = _membership_context(cfg)
+    _observe_context(context)
+    served = _indexed_served_without_scan(read_membership_generation(cfg), time.monotonic(), context)
     if served is not None:
         return served
 
@@ -169,7 +259,7 @@ def _indexed_uuids(cfg) -> frozenset:
         # The scan this request waited on may already serve it — re-read before scanning again.
         started = time.monotonic()
         generation = read_membership_generation(cfg)
-        served = _indexed_served_without_scan(generation, started)
+        served = _indexed_served_without_scan(generation, started, context)
         if served is not None:
             return served
 
@@ -190,8 +280,8 @@ def _indexed_uuids(cfg) -> frozenset:
                 last_uuids = frozenset(idx.raw_member_uuids())
                 after = read_membership_generation(cfg)
                 if before is not None and after == before:
-                    _indexed_cache["uuids"] = last_uuids
-                    _indexed_cache["generation"] = after
+                    if _may_install(context):
+                        _indexed_cache.publish(last_uuids, after, context)
                     refreshed_ok = True
                     break
                 generation = after if after is not None else idx.membership_generation()
@@ -199,16 +289,104 @@ def _indexed_uuids(cfg) -> frozenset:
             last_uuids = frozenset()
             _indexed_failure["at"] = started
             _indexed_failure["generation"] = read_membership_generation(cfg)
+            _indexed_failure["context"] = context
         metrics.icache_refreshed(time.monotonic() - started, refreshed_ok)
         return last_uuids
 
 
-def _indexed_keys(cfg) -> frozenset:
-    """{uuid} currently in the vector index — drives the derived `indexed` system tag. PER-ARTIFACT
-    (keyed by the FM record UUID; each artifact is indexed independently), so only the actually-indexed
-    snapshot reads indexed, not every version sharing a name. Never materialized into TAGASSIGN;
-    membership is mutable. Reads the cache."""
-    return _indexed_uuids(cfg)
+def refresh_indexed_membership(cfg, *, may_publish=lambda: True) -> str:
+    """The background prewarm's refresh (`corpusfm.app.web.index_prewarm`): bring the cache to the store's
+    CURRENT generation for THIS configuration context if, and only if, that generation is known and not
+    already cached.
+
+    Differs from the request path on purpose. One attempt, never two: a generation moving under the read
+    is left for the next cycle, so sustained index work cannot make this spin. A failure stamps nothing —
+    `_indexed_failure` belongs to the request path, whose strict refresh and backoff must not be decided by
+    a background read — and clears nothing, because the cached set is stamped with its own generation and
+    context and can never answer for another. ``may_publish`` is re-asked under the refresh lock just
+    before the publication, so a stopped worker never installs a result. Returns what happened."""
+    import time
+    from corpusfm.server.ai.vector_index import (
+        get_vector_index, has_embedding_configured, read_membership_generation,
+    )
+
+    if not may_publish():
+        return "stopped"
+    if not has_embedding_configured(cfg):
+        return "off"
+    context = _membership_context(cfg)
+    if context is None:
+        return "unknown"
+    _observe_context(context)
+
+    def _settled(generation, now):
+        if generation is None:
+            return "unknown"          # no published store, or unreadable: nothing to warm
+        if _cached_for(generation, context) is not None:
+            return "current"
+        if _in_failure_window(generation, context, now):
+            return "backoff"          # the request path's retry window is not shortened by a warm
+        return None
+
+    settled = _settled(read_membership_generation(cfg), time.monotonic())
+    if settled is not None:
+        return settled
+    with _indexed_refresh_lock:
+        if not may_publish():
+            return "stopped"      # stopped while waiting for the lock: no further store read
+        before = read_membership_generation(cfg)
+        settled = _settled(before, time.monotonic())
+        if settled is not None:
+            return settled
+        if not may_publish():
+            return "stopped"
+        try:
+            idx = get_vector_index(cfg)
+            if idx is None:
+                return "failed"
+            uuids = frozenset(idx.raw_member_uuids())
+            after = read_membership_generation(cfg)
+        except Exception:
+            logging.getLogger(__name__).debug("background membership refresh failed", exc_info=True)
+            return "failed"
+        if after != before:
+            return "unstable"
+        if not may_publish():
+            return "stopped"
+        if not _may_install(context):
+            return "superseded"       # settings moved on while this read ran
+        _indexed_cache.publish(uuids, after, context)
+        return "refreshed"
+
+
+def published_index_status(cfg) -> tuple:
+    """``(state, uuids, generation)`` from the PUBLISHED membership cache only — never the vector index.
+
+    ``state`` is ``"off"`` (no embedding endpoint: nothing is indexed, ``uuids`` is empty), ``"known"``
+    (a snapshot the background worker confirmed under this configuration context) or ``"unknown"``
+    (nothing confirmed yet; ``uuids`` is ``None``). An unknown answer wakes the worker and returns at
+    once: the Artifacts list and its status poll never open, scan or wait on the index. A refresh that
+    fails later leaves the last confirmed snapshot in place, so its badges survive a temporary failure."""
+    from corpusfm.server.ai.vector_index import has_embedding_configured
+
+    if not has_embedding_configured(cfg):
+        return "off", frozenset(), None
+    context = _membership_context(cfg)
+    _observe_context(context)
+    uuids, generation, cached_context = _indexed_cache.snapshot()
+    if uuids is not None and context is not None and cached_context == context:
+        return "known", uuids, generation
+    from corpusfm.app.web import index_prewarm
+    index_prewarm.wake()
+    return "unknown", None, None
+
+
+def _indexed_keys(cfg) -> "frozenset | None":
+    """{uuid} in the last PUBLISHED membership snapshot — drives the derived `indexed` system tag, or
+    ``None`` while no snapshot is confirmed (the row then carries neither `indexed` nor `unindexed`).
+    PER-ARTIFACT (keyed by the FM record UUID). Never materialized into TAGASSIGN; membership is
+    mutable. Cache-only: the strict scan is `_indexed_uuids`, run off the request path."""
+    return published_index_status(cfg)[1]
 
 
 def indexed_status(uuid: str, cfg) -> tuple:
@@ -240,7 +418,10 @@ def _with_indexed(system_tags: list[str], uuid: str, indexed_keys,
     """Append the `indexed` system tag when THIS artifact (its record uuid) is in the vector index
     (per-artifact — only the indexed snapshot reads indexed); when an embedder is configured, an
     un-indexed artifact gets `unindexed` (the complement, so 'what still needs indexing' is filterable).
-    Matched on the record uuid. Idempotent."""
+    Matched on the record uuid. Idempotent. ``indexed_keys=None`` (no confirmed snapshot) adds neither:
+    an unknown status is blank, never "unindexed"."""
+    if indexed_keys is None:
+        return system_tags
     if uuid in indexed_keys:
         return system_tags if "indexed" in system_tags else [*system_tags, "indexed"]
     if embedder_on:
@@ -248,16 +429,25 @@ def _with_indexed(system_tags: list[str], uuid: str, indexed_keys,
     return system_tags
 
 
-def _ensure_index_facets(facets, embedder_on):
+_INDEX_FACETS = ("indexed", "unindexed")
+
+
+def _ensure_index_facets(facets, embedder_on, known: bool = True):
     """Keep Indexed + Unindexed as persistent System-facet options when an embedder is
-    configured — even at count 0 — so 'find what still needs indexing' is always reachable."""
+    configured — even at count 0 — so 'find what still needs indexing' is always reachable.
+    Until a membership snapshot is confirmed (``known=False``) both are marked ``unavailable``:
+    a count of 0 there would be a claim nobody established."""
     if not (embedder_on and facets):
         return facets
     sys = facets.get("system_tags") or []
     names = {s["name"] for s in sys}
-    for n in ("indexed", "unindexed"):
+    for n in _INDEX_FACETS:
         if n not in names:
             sys.append({"name": n, "count": 0})
+    if not known:
+        for s in sys:
+            if s["name"] in _INDEX_FACETS:
+                s["unavailable"] = True
     facets["system_tags"] = sorted(sys, key=lambda s: s["name"])
     return facets
 
@@ -554,8 +744,7 @@ def _enrich_meta(fm_file, meta, tags_map, is_latest, indexed_keys=frozenset(),
                 getattr(meta, "has_summaries", False), summarizer_on),
             gap_issues=meta.gap_issues, analyzer_failed=getattr(meta, "analyzer_failed", []),
             acceptance_state=getattr(meta, "acceptance_state", ""), reingest_status=needs),
-        # Packet 1467: "" | "required". Source-less artifacts keep the status and are told they
-        # cannot be re-ingested; nothing here enqueues.
+        # Packet 1467: "" | "required" — actionable marks only; nothing here enqueues.
         "reingest_status": needs,
         # packet 1121 — the acceptance OBSERVATION is a separate axis from format gaps; the card shows its
         # badge, the detail links batch/case/source/return. Both may coexist on one artifact.
@@ -699,6 +888,32 @@ def list_artifacts(
         return JSONResponse(_catalog_failure_response(page, per_page))
 
 
+@router.get("/library/index-status", dependencies=[Depends(require_auth)])
+def library_index_status(uuids: str = "", refresh: bool = False,
+                         ctx: AppContext = Depends(get_ctx)) -> JSONResponse:
+    """The published search-index membership for the Artifacts badges — cache-only, never the index.
+
+    ``uuids`` (comma-separated record UUIDs) scopes the answer to the rows on screen: ``indexed`` lists
+    which of them the snapshot holds. ``state`` is ``known`` · ``unknown`` · ``off``; ``generation``
+    lets the page tell a newer snapshot from the one its filtered rows were built against.
+    ``refresh=1`` asks the background worker for a prompt check (queue work just finished) and still
+    answers immediately from what is published now."""
+    try:
+        cfg = ctx.app_config()
+        if refresh:
+            from corpusfm.app.web import index_prewarm
+            index_prewarm.wake()
+        state, members, generation = published_index_status(cfg)
+    except Exception:
+        logging.getLogger(__name__).debug("index status read failed", exc_info=True)
+        return JSONResponse({"state": "unknown", "generation": None, "indexed": [],
+                             "error": "unavailable"}, status_code=503)
+    asked = _csv(uuids)
+    indexed = [u for u in asked if members and u in members] if state == "known" else []
+    return JSONResponse({"state": state, "generation": generation, "indexed": indexed,
+                         "embedder_on": _embedder_on(cfg)})
+
+
 def read_catalog(resolve_backend):
     """``(backend | None, CatalogView)`` — backend resolution AND the catalog read INSIDE the routes'
     honest-degradation boundary.
@@ -770,8 +985,8 @@ def _list_artifacts_result(
     ``view`` is not under the failure latch by construction — the route returns the failure response
     before reaching here — so an empty result here means the catalog genuinely holds nothing
     matching."""
-    # All three read `cfg` — the request's single settings read. A cache miss inside _indexed_keys
-    # costs a vector-index scan, never another settings read.
+    # All three read `cfg` — the request's single settings read. _indexed_keys reads only the
+    # published snapshot: None (not yet confirmed) leaves every index badge blank, never "unindexed".
     indexed_keys = _indexed_keys(cfg)   # {uuid} in the vector index → per-artifact `indexed` system tag
     embedder_on = _embedder_on(cfg)     # when configured, the complement gets `unindexed` (filterable)
     summarizer_on = _summarizer_on(cfg)  # when configured, the un-summarized complement gets `unsummarized`
@@ -813,7 +1028,13 @@ def _list_artifacts_result(
     )
     result["fm_files"] = fm_files
     result["latest_tracked"] = view.has_records
-    _ensure_index_facets(result.get("facets"), embedder_on)
+    index_known = indexed_keys is not None
+    result["index_status"] = "known" if index_known else "unknown"
+    if not index_known and any(t in _INDEX_FACETS for t in _csv(sys_tags)):
+        # Filtering on a membership nobody has confirmed would return a false page; say so instead,
+        # and let the caller keep the last valid filtered result.
+        result.update(rows=[], total=0, has_more=False, index_filter_unavailable=True)
+    _ensure_index_facets(result.get("facets"), embedder_on, known=index_known)
     _ensure_summary_facets(result.get("facets"), summarizer_on)
     _refresh_gap_badges(backend, result.get("rows", []))
     result.update(_catalog_failure_keys(view))
@@ -1607,6 +1828,8 @@ def artifact_detail(ref: str) -> JSONResponse:
         "uuid":        meta.uuid,
         "name":        meta.name or "",
         "type":        meta.artifact_type,
+        # Server-authored, as on list rows (packet 1472): the detail's Check out gates on `diff`.
+        "capabilities": sorted(capabilities_for(meta.artifact_type)),
         "origin":      meta.origin,
         "description": meta.description,
         "memory":      meta.memory,
@@ -1701,12 +1924,18 @@ def _gap_analysis(backend, uuid: str, meta, record: "dict | None" = None) -> dic
     "analyzer crashed") is PROJECTED into the record at ingest (`analyzer_failed`, audit #1
     NO-BLOB) — so the common clean case (`gap_issues == 0`) never downloads the artifact blob.
     Only a FLAGGED record loads the profile, to recount fresh (absent sections suppressed; the
-    real unmapped step IDs / reference types / sections listed)."""
+    real unmapped step IDs / reference types / sections listed).
+
+    Packet 1476: the schema-compatibility notice and the projection limits are read from the same
+    record, so a newer-than-validated schema with zero gaps still reaches the view without a blob
+    load, and the view does not call it simply "Clean"."""
     out = {"gap_issues": meta.gap_issues, "gap_unmapped": list(meta.gap_unmapped or []),
            "gap_step_ids": [], "gap_ref_types": [],
            "clip_gaps": [], "clip_elements_checked_ids": [], "clip_inferred_fm_form": "",
            "is_clip": False,
-           "analyzer_incomplete": [], "analysis_ok": True}
+           "analyzer_incomplete": [], "analysis_ok": True,
+           "schema_compatibility": dict(getattr(meta, "schema_compatibility", None) or {}),
+           "projection_limits": list(getattr(meta, "projection_limits", None) or [])}
     if not getattr(meta, "is_schema", False):
         # packet 1080 §4 — a stored clip carries its OWN gap signal (packet 1079), and an incoming clip
         # is the only FMXML that comes toward us, so it is the first place clip-format drift is
@@ -1862,16 +2091,13 @@ def _needs_reingest_metas(view) -> list:
 
 @router.get("/artifacts/needs-reingest", dependencies=[Depends(require_auth)])
 def needs_reingest_summary(ctx: AppContext = Depends(get_ctx)) -> JSONResponse:
-    """Read-only count of artifacts needing re-ingestion (packet 1467): the durable post-update
-    surface. ``eligible`` can be queued; ``no_source`` cannot, because their source XML is gone."""
-    from corpusfm.server.queue_handlers import reingest_eligible
+    """Read-only count of artifacts needing re-ingestion (packet 1467). Only artifacts that can be
+    queued are counted, so ``count == eligible``; ``no_source`` stays 0 for response-shape stability."""
     _backend, view = read_catalog(ctx.storage)
     if view.failed:
         return JSONResponse({"ok": False, "unavailable": True, "count": 0})
-    metas = _needs_reingest_metas(view)
-    eligible = [m for m in metas if reingest_eligible(m)]
-    return JSONResponse({"ok": True, "count": len(metas), "eligible": len(eligible),
-                         "no_source": len(metas) - len(eligible)})
+    n = len(_needs_reingest_metas(view))
+    return JSONResponse({"ok": True, "count": n, "eligible": n, "no_source": 0})
 
 
 @router.post("/artifacts/reingest-bulk", dependencies=[Depends(require_auth)])
@@ -1882,9 +2108,10 @@ async def reingest_bulk_route(request: Request) -> JSONResponse:
     browser wall (server-side enqueue, not a download).
 
     ``{"scope": "needs_reingest"}`` (packet 1467) selects, server-side, every stored artifact an update
-    marked Needs re-ingestion — the post-update action, on Artifacts and on the post-update notice. It reuses the same
-    eligibility and the same deduplicated Queue enqueue, and adds ``no_source``: affected artifacts
-    whose source XML is not retained, which cannot be re-ingested and are reported, not queued."""
+    marked Needs re-ingestion — the post-update notice's action. It reuses the same eligibility and the
+    same deduplicated Queue enqueue. The catalog snapshot offers only actionable artifacts; each is
+    re-read before enqueueing, and one whose source XML was deleted since is reported in ``skipped`` /
+    ``no_source``, not queued."""
     from corpusfm.app.web.artifact_ref import resolve_ref
     from corpusfm.storage import get_backend
     from corpusfm.server.queue_handlers import enqueue_reingest, reingest_eligible
@@ -1913,11 +2140,17 @@ async def reingest_bulk_route(request: Request) -> JSONResponse:
         def _affected():
             queued, already, no_source = [], [], []
             for meta in _needs_reingest_metas(view):
-                if not reingest_eligible(meta):
+                try:
+                    now = backend.get_artifact_meta(meta.uuid)
+                except Exception:   # unreadable is not "source gone": the worker re-checks at run time
+                    now = meta
+                if not reingest_eligible(now):
                     no_source.append({"uuid": meta.uuid, "name": meta.name or meta.file_name})
                     continue
                 qid = enqueue_reingest(backend, meta.uuid, owner=owner)
                 (queued if qid else already).append(meta.uuid)
+            from corpusfm.server.update_notice import dismiss_notice
+            dismiss_notice()
             return {"ok": True, "scope": scope, "queued": len(queued), "already": len(already),
                     "skipped": len(no_source), "no_source": no_source}
 

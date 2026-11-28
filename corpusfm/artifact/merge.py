@@ -149,5 +149,8 @@ def merge_artifacts(saveas: Artifact, addon: Artifact) -> Artifact:
         items=merged_items,
         xref_map=merged_xrefs,
         completeness_profile=saveas.completeness_profile,
+        # The merged items and their rendered text come from the SaveAsXML side, so its render
+        # stamp is theirs — it also says whether File Settings were captured (packet 1478).
+        render_version=saveas.render_version,
     )
     return merged

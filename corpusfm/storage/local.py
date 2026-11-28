@@ -72,6 +72,8 @@ class ArtifactMeta:
                                        # lineage key (lineage/IsLatest is job_uuid alone; packet 086/Ruling A)
     artifact_type: str = ""            # ArtifactType value (the visibility/capability driver)
     analyzer_failed: list[str] = field(default_factory=list)  # crashed miners (packet 072-D) — card-cheap
+    schema_compatibility: dict = field(default_factory=dict)  # packet 1476 — newer-than-validated notice ({} = none)
+    projection_limits: list[str] = field(default_factory=list)  # packet 1476 — surfaces kept only in XML
     acceptance_state: str = ""         # packet 1121 — paste-acceptance OBSERVATION state (fmClip cases only)
     acceptance_batch: str = ""         # packet 1121 — acceptance batch id (cheap filter key; no FM slot)
     reingest_required: str = ""        # packet 1467 — the update version that marked it ("" = not marked)
@@ -509,7 +511,9 @@ class LocalBackend:
                    # analyzer status re-stamp on heal (packet 1121) + the additive acceptance-case record
                    # (a dict; the JOR is opaque JSON on both backends, so nested keys ride unprojected).
                    "analyzer_failed": "analyzer_failed",
-                   "acceptance_case": "AcceptanceCase"}
+                   "acceptance_case": "AcceptanceCase",
+                   # 1478: latest complete raw-index duration (enrichment.index_one), JOR-only
+                   "indexing_stats": "indexing_stats"}
         editable = {key_map[k]: fields[k] for k in key_map if k in fields}
         if not editable:
             return
