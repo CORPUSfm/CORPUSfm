@@ -43,6 +43,24 @@ def declared_build_number(repo_dir: Optional[Path] = None) -> Optional[str]:
         return None
 
 
+def installed_git(repo_dir: Path, *, windows: Optional[bool] = None) -> str:
+    """The installation-owned git beside ``src`` when the installation holds one, else ``git``.
+
+    Services deliberately carry no ambient PATH.  Windows records MinGit at ``<root>/git/cmd`` and
+    the privileged updater uses the same executable; a check that falls back to PATH is a different
+    authority and failed on the first live gate.  macOS (packet 1464) holds its relocatable git at
+    ``<root>/git/bin``: there ``/usr/bin/git`` is a Command Line Tools stub that fails AND asks the
+    console user to install developer tools, which an unattended service must never do.  No Linux
+    installation holds ``<root>/git``, so Linux keeps resolving ``git``.
+    """
+    root = Path(repo_dir).parent
+    if os.name == "nt" if windows is None else windows:
+        installed = root / "git" / "cmd" / "git.exe"
+        return str(installed) if installed.is_file() else "git"
+    installed = root / "git" / "bin" / "git"
+    return str(installed) if installed.is_file() and os.access(installed, os.X_OK) else "git"
+
+
 def git_build_number(repo_dir: Optional[Path] = None, timeout: float = 10) -> Optional[str]:
     """The git commit count for ``repo_dir`` (default: the repo root above this package), or None if
     git can't be run. ``safe.directory='*'`` avoids git's dubious-ownership refusal when the caller
@@ -55,7 +73,7 @@ def git_build_number(repo_dir: Optional[Path] = None, timeout: float = 10) -> Op
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "GCM_INTERACTIVE": "Never"}
     try:
         r = subprocess.run(
-            ["git", "-c", "safe.directory=*", "rev-list", "--count", "HEAD"],
+            [installed_git(repo), "-c", "safe.directory=*", "rev-list", "--count", "HEAD"],
             cwd=str(repo), capture_output=True, text=True, timeout=timeout, env=env,
         )
         if r.returncode == 0 and r.stdout.strip().isdigit():

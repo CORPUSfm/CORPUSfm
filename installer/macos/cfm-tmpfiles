@@ -1,0 +1,47 @@
+#!/bin/sh
+# cfm-tmpfiles - the macOS substitute for /etc/tmpfiles.d/corpusfm.conf (packet 1464).
+#
+# Installed root:wheel 0755 at $INSTALL_DIR/bin/cfm-tmpfiles and run as root, with no arguments, by
+# the LaunchDaemon com.corpusfm.tmpfiles (RunAtLoad, StartInterval 3600). macOS has neither
+# systemd-tmpfiles nor a periodic tmp ager, so this carries the Linux rule's two lines unchanged in
+# meaning:
+#
+#   d /run/corpusfm 0750 corpusfm corpusfm -          -> /private/var/run/corpusfm, recreated at boot
+#   e /tmp/corpusfm_{explorer,diff,patch}_* - - - 6h  -> /private/tmp entries older than 6 hours
+#
+# /private/var/run is emptied at every boot; the web LaunchDaemon's KeepAlive.PathState waits for
+# the run directory this creates. Nothing here follows a symbolic link: the run directory is refused
+# if it is one, and the sweep is limited to /private/tmp's own entries (find does not follow links,
+# and rm removes a link, never its target).
+set -eu
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+umask 022
+
+RUN_DIR=/private/var/run/corpusfm
+TMP_ROOT=/private/tmp
+AGE_MINUTES=360
+
+rc=0
+
+if [ -L "$RUN_DIR" ]; then
+    echo "cfm-tmpfiles: refused: $RUN_DIR is a symbolic link; it was not created or changed" >&2
+    rc=1
+elif [ -e "$RUN_DIR" ] && [ ! -d "$RUN_DIR" ]; then
+    echo "cfm-tmpfiles: refused: $RUN_DIR exists and is not a directory" >&2
+    rc=1
+elif ! install -d -o corpusfm -g corpusfm -m 0750 "$RUN_DIR"; then
+    echo "cfm-tmpfiles: could not ensure $RUN_DIR (corpusfm:corpusfm 0750)" >&2
+    rc=1
+fi
+
+if [ -d "$TMP_ROOT" ] && [ ! -L "$TMP_ROOT" ]; then
+    find "$TMP_ROOT" -mindepth 1 -maxdepth 1 \
+        \( -name 'corpusfm_explorer_*' -o -name 'corpusfm_diff_*' -o -name 'corpusfm_patch_*' \) \
+        -mmin +"$AGE_MINUTES" -exec rm -rf -- {} + || rc=1
+else
+    echo "cfm-tmpfiles: $TMP_ROOT is not a real directory; no preview temp was aged" >&2
+    rc=1
+fi
+
+exit "$rc"

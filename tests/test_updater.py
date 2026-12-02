@@ -258,3 +258,53 @@ def test_update_routes_run_off_the_event_loop():
     from corpusfm.app.web.routes.api import settings as s
     assert not asyncio.iscoroutinefunction(s.check_update)
     assert not asyncio.iscoroutinefunction(s.apply_update)
+
+
+def test_run_git_uses_the_macos_installation_git_beside_src(tmp_path):
+    """macOS /usr/bin/git is a Command Line Tools stub: it fails and asks the console user to install
+    developer tools (seen on VM-TAHOE-FMS26, packet 1464). An installation that holds <root>/git/bin/git
+    must use it; a checkout without one (Linux, development) keeps resolving `git`."""
+    import os
+
+    from corpusfm import buildstamp, updater
+    from corpusfm.core.git_formatter import registrations
+
+    repo = tmp_path / "install" / "src"
+    repo.mkdir(parents=True)
+    assert updater.installed_git(repo) == "git"
+
+    git = repo.parent / "git" / "bin" / "git"
+    git.parent.mkdir(parents=True)
+    git.write_bytes(b"")
+    assert updater.installed_git(repo) == "git"          # present but not executable
+    os.chmod(git, 0o755)
+    assert updater.installed_git(repo) == str(git)
+
+    with patch("corpusfm.updater.subprocess.run") as run:
+        run.return_value = subprocess.CompletedProcess([], 0, "", "")
+        updater._run_git(repo, "remote", "get-url", "origin")
+    assert run.call_args.args[0][0] == str(git)
+
+    with patch("corpusfm.buildstamp.subprocess.run") as run:
+        run.return_value = subprocess.CompletedProcess([], 0, "7\n", "")
+        assert buildstamp.git_build_number(repo) == "7"
+    assert run.call_args.args[0][0] == str(git)
+
+    with patch("corpusfm.updater._repo_root", return_value=repo), \
+            patch("corpusfm.core.git_formatter.registrations.subprocess.run") as run:
+        run.return_value = subprocess.CompletedProcess([], 0, "", "")
+        registrations._run_git(["git", "ls-remote", "--", "https://example.invalid/r.git"])
+    assert run.call_args.args[0][0] == str(git)
+
+
+def test_no_module_spawns_bare_git_from_PATH():
+    """A literal `git` argv[0] resolves through PATH, which on macOS is the Command Line Tools stub
+    that prompts the console user (packet 1464). Service-side git goes through `installed_git`."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1] / "corpusfm"
+    spawn = re.compile(r"""(?:run|Popen|check_output|check_call)\(\s*\[\s*["']git["']""")
+    offenders = [str(p.relative_to(root.parent)) for p in root.rglob("*.py")
+                 if spawn.search(p.read_text(encoding="utf-8"))]
+    assert offenders == []

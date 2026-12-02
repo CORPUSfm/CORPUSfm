@@ -54,12 +54,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import fms_folders as ff
+from . import layout as _host
 from . import service_control as sc
 from . import uninstall_pending as pending
 from .errors import LifecycleError
 from .layout import POSIX, WINDOWS
 from .lock import LockNotHeld, require_lock
-from .service_identity import REMOVABLE_SERVICE_ROLES, UNIT_KIND_SERVICE
+from .service_identity import (
+    MACOS_APP_PROGRAMS,
+    REMOVABLE_SERVICE_ROLES,
+    UNIT_KIND_SERVICE,
+    is_app_managed_definition,
+)
 
 # ── the closed outcome vocabulary ─────────────────────────────────────────────
 
@@ -611,6 +617,13 @@ class _Purge:
                 os.rmdir(str(self.root))
 
 
+def _is_launchd_job_definition(path: Path) -> bool:
+    """A plist directly under /Library/LaunchDaemons — a file whose presence is a loaded job."""
+    from .service_identity import LAUNCHD_DAEMON_DIR
+
+    return path.suffix == ".plist" and str(path.parent) == LAUNCHD_DAEMON_DIR
+
+
 def _remove_exact_file(path: Path) -> bool:
     """The exact recorded file. Returns whether anything was removed.
 
@@ -1021,6 +1034,16 @@ class UninstallExecutor:
                            reason=REFUSE_SELF_RUNTIME, detail=conflict)
 
         existed = [str(k) for k in operation.keep if _lstat_or_none(Path(k)) is not None]
+        if (operation.action == pending.PATH_ACTION_REMOVE_FILE
+                and _is_launchd_job_definition(target) and _lstat_or_none(target) is not None):
+            # A managed FILE that is also a loaded launchd job (the macOS tmpfiles substitute,
+            # packet 1464). Removing only the plist would leave the job loaded until the next boot,
+            # so it is disabled and booted out first, and the removal proceeds only on success.
+            control = sc.launchd_stop_and_disable(target.stem)
+            if not control.substep_succeeded:
+                return Outcome(resource=resource, operation=operation.tag, result=EXEC_FAILED,
+                               observations=(f"stop_disable={control.state}",),
+                               detail=control.detail)
         try:
             if operation.action == pending.PATH_ACTION_REMOVE_FILE:
                 removed = _remove_exact_file(target)
@@ -1117,6 +1140,11 @@ class UninstallExecutor:
     def _remove_definition(self, operation) -> tuple:
         """The exact recorded definition file. Returns `(removed, refusal_or_empty)`."""
         path = Path(operation.definition_path)
+        if is_app_managed_definition(path):
+            # Sealed inside the signed app: unlinking one would break the signature of the others.
+            # The job is already disabled and unloaded; the uninstall launcher unregisters and
+            # removes the whole bundle once the lifecycle reports COMPLETE.
+            return False, ""
         try:
             removed = _remove_exact_file(path)
         except PathRemovalRefused as exc:
@@ -1489,28 +1517,34 @@ class UninstallExecutor:
                 ok, entries, message = admin_api.get_public_keys_as_identity(
                     host, name, private_pem)
         except Exception as exc:                                          # noqa: BLE001
-            if not use_admin:
-                # Deleting the registration can invalidate the exact credential that performed
-                # the deletion.  The mutation returned success, but that credential can no longer
-                # prove its own absence; continue through the already-existing administrator
-                # transport on the next call.  Nothing is checkpointed until that independent
-                # read-back says the exact registration is gone.
+            if use_admin:
+                return Outcome(resource=resource, operation=operation.tag, result=EXEC_FAILED,
+                               detail=f"the read-back failed: {exc}")
+            ok, entries, message = False, (), "identity authentication failed"
+        if not ok and not use_admin:
+            # Deleting the registration can invalidate the exact credential that performed the
+            # deletion, so that credential cannot prove its own absence. Finish the read-back with
+            # the administrator credential IN THIS PASS when one is available (packet 1464: the
+            # discard otherwise stopped with `credential_required` even though the operator had
+            # supplied it, and only a rerun finished). Nothing is checkpointed until that
+            # independent read-back says the exact registration is gone.
+            lease = credential() if credential is not None else None
+            if lease is None:
                 return Outcome(
                     resource=resource, operation=operation.tag, result=EXEC_REFUSED,
                     reason=REFUSE_CREDENTIAL_REQUIRED,
                     detail="the recorded identity deleted its registration and can no longer "
                            "read it back; an FMS administrator credential is required to prove "
                            "the exact registration is absent")
-            return Outcome(resource=resource, operation=operation.tag, result=EXEC_FAILED,
-                           detail=f"the read-back failed: {exc}")
+            use_admin = True
+            try:
+                ok, entries, message = admin_api.get_public_keys(
+                    host, lease.user, lease.password)
+            except Exception as exc:                                      # noqa: BLE001
+                return Outcome(resource=resource, operation=operation.tag, result=EXEC_FAILED,
+                               detail=f"the administrator read-back failed after the deletion: "
+                                      f"{type(exc).__name__}; unreadable is not absence")
         if not ok:
-            if not use_admin:
-                return Outcome(
-                    resource=resource, operation=operation.tag, result=EXEC_REFUSED,
-                    reason=REFUSE_CREDENTIAL_REQUIRED,
-                    detail="the recorded identity deleted its registration and can no longer "
-                           "read it back; an FMS administrator credential is required to prove "
-                           "the exact registration is absent")
             return Outcome(resource=resource, operation=operation.tag, result=EXEC_FAILED,
                            detail=f"the read-back could not be read: {message}; a deletion is "
                                   "complete when the registration is observably gone")
@@ -1754,6 +1788,71 @@ class _PosixUnitFacts:
         return self.user or "root"
 
 
+class _LaunchdPlistFacts:
+    """`ProgramArguments[0]` and `UserName`, read out of a LaunchDaemon plist."""
+
+    def __init__(self, text: str):
+        import plistlib
+
+        document = plistlib.loads(text.encode("utf-8"))
+        if not isinstance(document, dict):
+            raise ValueError("not a property-list dictionary")
+        argv = document.get("ProgramArguments")
+        self.label = document.get("Label") if isinstance(document.get("Label"), str) else ""
+        self.executable = argv[0] if isinstance(argv, list) and argv and isinstance(argv[0], str) \
+            else (document.get("Program") if isinstance(document.get("Program"), str) else "")
+        program = document.get("BundleProgram")
+        self.bundle_program = program if isinstance(program, str) else ""
+        user = document.get("UserName")
+        self.user = user if isinstance(user, str) else ""
+
+    @property
+    def identity(self) -> str:
+        """launchd's default for an absent `UserName` is root — an observation OF root."""
+        return self.user or "root"
+
+
+def _launchd_conjunction(definition: Path, *, name: str, install_dir,
+                         expected_identity: str) -> tuple:
+    """launchd's half of the five-part conjunction (packet 1464), the same parts as systemd's."""
+    expected = f"{name}.plist"
+    if definition.name != expected:
+        return CONJ_DEFINITION, (
+            f"the recorded definition is {definition.name!r} and the recorded label is {name!r}, "
+            f"which launchd would read from {expected!r}")
+    try:
+        facts = _LaunchdPlistFacts(definition.read_text(encoding="utf-8", errors="replace"))
+    except OSError as exc:
+        return CONJ_UNREADABLE, f"{definition} could not be read: {exc}"
+    except Exception as exc:  # noqa: BLE001 - a malformed plist binds nothing
+        return CONJ_DEFINITION, f"{definition} is not a readable property list: {exc}"
+    if facts.label != name:
+        return CONJ_DEFINITION, f"{definition} is labelled {facts.label!r}, not {name!r}"
+    if is_app_managed_definition(definition):
+        # The program is inside the app and finds the install directory through the published
+        # locator, so what binds is the exact bundle location and the exact program of this label.
+        if os.path.realpath(str(definition)) != str(definition):
+            return CONJ_DEFINITION, f"{definition} is reached through a link"
+        if facts.executable or facts.bundle_program != MACOS_APP_PROGRAMS.get(name):
+            return CONJ_EXECUTABLE, (
+                f"{definition} runs {facts.executable or facts.bundle_program!r}, not this label's "
+                "program inside CORPUSfm.app")
+    elif not facts.executable:
+        return CONJ_DEFINITION, f"{definition} names no ProgramArguments"
+    else:
+        root = _canonical(install_dir, flavour=POSIX)
+        candidate = _canonical(facts.executable, flavour=POSIX)
+        if not (candidate == root or _within(candidate, root, flavour=POSIX)):
+            return CONJ_EXECUTABLE, (
+                f"{definition} runs {facts.executable!r}, which is not beneath the recorded "
+                f"install directory {install_dir!r}")
+    if facts.identity != expected_identity:
+        return CONJ_IDENTITY, (
+            f"{definition} runs as {facts.identity!r} and this installation recorded "
+            f"{expected_identity!r}; somebody has been editing our definition")
+    return CONJ_OK, ""
+
+
 def posix_conjunction(*, definition_path, name: str, install_dir, expected_identity: str) -> tuple:
     """`(part, detail)` — systemd's half of the five-part conjunction. Pure; reads one file.
 
@@ -1767,6 +1866,9 @@ def posix_conjunction(*, definition_path, name: str, install_dir, expected_ident
         return CONJ_DEFINITION, f"the recorded definition {definition} is not there"
     if _is_link(os.lstat(str(definition))):
         return CONJ_DEFINITION, f"the recorded definition {definition} is a link, not a unit file"
+    if sc.is_launchd_definition(definition):
+        return _launchd_conjunction(definition, name=name, install_dir=install_dir,
+                                    expected_identity=expected_identity)
     expected = f"{name}.service"
     if definition.name != expected:
         return CONJ_DEFINITION, (
@@ -1801,6 +1903,8 @@ class PosixExecutor(UninstallExecutor):
 
     #: The account tool. Absolute, from a fixed constant — never resolved through `PATH`.
     USERDEL = "/usr/sbin/userdel"
+    DSCL = "/usr/bin/dscl"
+    ID = "/usr/bin/id"
 
     # -- the five-part conjunction --------------------------------------------
 
@@ -1813,15 +1917,16 @@ class PosixExecutor(UninstallExecutor):
     def _quiesce_already_absent(self, operation, *, runner) -> bool:
         if _lstat_or_none(Path(operation.definition_path)) is not None:
             return False
-        observed, _probe = sc.posix_unit_state(
-            f"{operation.name}.service", runner=runner)
+        observed, _probe = sc.managed_unit_state(
+            operation.name, operation.definition_path, runner=runner)
         return observed == sc.ABSENT
 
     # -- removal ---------------------------------------------------------------
 
     def _remove_managed_unit(self, operation, *, runner) -> Outcome:
-        unit = f"{operation.name}.service"
-        registered, probe = sc.posix_unit_state(unit, runner=runner)
+        unit = sc.managed_unit(operation.name, operation.definition_path)
+        registered, probe = sc.managed_unit_state(operation.name, operation.definition_path,
+                                                  runner=runner)
         definition_there = _lstat_or_none(Path(operation.definition_path)) is not None
         if registered == sc.UNREADABLE:
             # Unreadable is not absence, and it is not residual state either. Nothing is decided
@@ -1844,7 +1949,8 @@ class PosixExecutor(UninstallExecutor):
             # Only the reload is owed, and only the reload is done: no stop, no disable, and no
             # second path removal. The unit's definition has already been removed by an earlier run —
             # removing anything else now would be acting on authority this branch cannot re-prove.
-            reload_result = sc.posix_reload_and_observe(unit, runner=runner)
+            reload_result = sc.managed_reload_and_observe(operation.name, operation.definition_path,
+                                                          runner=runner)
             observations = (f"{unit}={registered}", "definition_already_removed",
                             f"reload_observe={reload_result.state}")
             if reload_result.state != sc.COMPLETED:
@@ -1860,7 +1966,8 @@ class PosixExecutor(UninstallExecutor):
         if drift:
             return Outcome(resource=operation.resource, operation=operation.tag,
                            result=EXEC_REFUSED, reason=REFUSE_CONJUNCTION, detail=drift)
-        control = sc.posix_stop_and_disable(unit, runner=runner)
+        control = sc.managed_stop_and_disable(operation.name, operation.definition_path,
+                                              runner=runner)
         if not control.substep_succeeded:
             # THE §X.1 #7 FENCE. A failed stop never reaches a definition removal, and it never
             # reports completion: the service is still running, and deleting its definition would
@@ -1879,7 +1986,8 @@ class PosixExecutor(UninstallExecutor):
                            detail=refusal)
         # THE ORDER THAT MEANS SOMETHING: stop and disable · remove the definition · reload ·
         # observe. A reload taken before the removal re-reads a unit that is still there.
-        reload_result = sc.posix_reload_and_observe(unit, runner=runner)
+        reload_result = sc.managed_reload_and_observe(operation.name, operation.definition_path,
+                                                          runner=runner)
         observations = (f"stop_disable={control.state}", f"removed_definition={removed}",
                         f"reload_observe={reload_result.state}")
         if reload_result.state != sc.COMPLETED:
@@ -1888,7 +1996,9 @@ class PosixExecutor(UninstallExecutor):
                            detail=reload_result.detail)
         return Outcome(resource=operation.resource, operation=operation.tag,
                        result=EXEC_COMPLETED, checkpointable=True, observations=observations,
-                       detail=f"{unit} is absent and its definition is gone")
+                       detail=(f"{unit} is absent; its definition leaves with CORPUSfm.app"
+                               if is_app_managed_definition(operation.definition_path)
+                               else f"{unit} is absent and its definition is gone"))
 
     def _remove_account(self, operation, *, runner) -> Outcome:
         """The exact recorded account, with a read-back. Never a lookup by a familiar name.
@@ -1913,8 +2023,41 @@ class PosixExecutor(UninstallExecutor):
         if reclaim_refusal:
             return Outcome(resource=operation.resource, operation=operation.tag,
                            result=EXEC_FAILED, detail=reclaim_refusal)
-        run = _run([self.USERDEL, operation.account], runner=runner)
+        if _host.host_is_macos():
+            # macOS has no userdel (packet 1464). `dscl . -delete` removes the user record; the
+            # account's private group goes with it, as Linux userdel's USERGROUPS_ENAB does.
+            run = _run([self.DSCL, ".", "-delete", f"/Users/{operation.account}"], runner=runner)
+            if _posix_group_exists(operation.account):
+                _run([self.DSCL, ".", "-delete", f"/Groups/{operation.account}"], runner=runner)
+        else:
+            run = _run([self.USERDEL, operation.account], runner=runner)
         after = _posix_account_exists(operation.account)
+        if after and _host.host_is_macos() and run.returncode == 0:
+            # The resolver lags the directory on macOS (packet 1464, measured on VM-TAHOE-FMS26:
+            # `dscl . -delete` exits 0, the immediate getpwnam still answers, a later `id` does
+            # not). The local directory node is the authority for whether the record exists; only
+            # when IT says the record is gone is the resolver's answer treated as stale, and then
+            # waited out — boundedly — rather than reported as a failed deletion.
+            record = _macos_user_record_state(self.DSCL, operation.account, runner=runner)
+            if record == "present":
+                return Outcome(
+                    resource=operation.resource, operation=operation.tag, result=EXEC_FAILED,
+                    observations=(f"userdel={run.returncode}", "directory_record=present"),
+                    detail=f"dscl reported success but the local directory still holds "
+                           f"/Users/{operation.account}; pending authority is unchanged")
+            if record == "absent":
+                after = _await_account_absent(
+                    operation.account,
+                    probe=lambda: _macos_fresh_resolver_answers(self.ID, operation.account,
+                                                                runner=runner))
+                if after:
+                    return Outcome(
+                        resource=operation.resource, operation=operation.tag, result=EXEC_FAILED,
+                        observations=(f"userdel={run.returncode}", "directory_record=absent"),
+                        detail=f"the directory record /Users/{operation.account} is gone but a "
+                               f"fresh system-resolver lookup still answered for it after "
+                               f"{ACCOUNT_RESOLVER_WAIT_SECONDS}s; pending authority is unchanged "
+                               "— rerun the discard once the resolver has caught up")
         if after is None:
             return Outcome(resource=operation.resource, operation=operation.tag,
                            result=EXEC_FAILED, observations=(f"userdel={run.returncode}",),
@@ -1937,12 +2080,77 @@ class PosixExecutor(UninstallExecutor):
         if drift:
             return Outcome(resource=operation.resource, operation=operation.tag,
                            result=EXEC_REFUSED, reason=REFUSE_CONJUNCTION, detail=drift)
-        control = sc.posix_stop_and_disable(f"{operation.name}.service", runner=runner)
+        control = sc.managed_stop_and_disable(operation.name, operation.definition_path,
+                                              runner=runner)
         if not control.substep_succeeded:
             return Outcome(resource=operation.resource, operation=operation.tag,
                            result=EXEC_FAILED, detail=control.detail)
         return Outcome(resource=operation.resource, operation=operation.tag,
                        result=EXEC_COMPLETED, checkpointable=False, detail=control.detail)
+
+
+def _posix_group_exists(group: str) -> bool:
+    try:
+        import grp
+
+        grp.getgrnam(group)
+        return True
+    except Exception:                                                     # noqa: BLE001
+        return False
+
+
+#: How long a stale resolver answer is waited out once the directory node says the record is gone.
+ACCOUNT_RESOLVER_WAIT_SECONDS = 60
+_ACCOUNT_RESOLVER_POLL_SECONDS = 0.5
+
+
+def _macos_user_record_state(dscl: str, account: str, *, runner=None) -> str:
+    """`present` · `absent` · `unknown`, from the local directory node itself.
+
+    `dscl . -read` answers from the node rather than through the resolver's cache. Exit 0 is a
+    record; eDSRecordNotFound (-14136) is a positive absence; anything else is not an answer.
+    """
+    run = _run([dscl, ".", "-read", f"/Users/{account}", "RecordName"], runner=runner)
+    if run.returncode == 0:
+        return "present"
+    if "-14136" in (run.stdout or "") + (run.stderr or ""):
+        return "absent"
+    return "unknown"
+
+
+def _macos_fresh_resolver_answers(id_tool: str, account: str, *, runner=None):
+    """`True` · `False` · `None`: does the system resolver answer for `account` in a FRESH process?
+
+    The lifecycle process's own getpwnam is not usable after a deletion on macOS (packet 1464,
+    measured on VM-TAHOE-FMS26): it kept answering for a deleted account for the full 60 s wait,
+    while `id` started at the same moment, and the directory node itself, both said it was gone.
+    The lookup is cached inside the process that made it; a new process asks the resolver afresh.
+    """
+    run = _run([id_tool, "-u", account], runner=runner)
+    if run.returncode == 0 and (run.stdout or "").strip().isdigit():
+        return True
+    if run.returncode != 0 and "no such user" in ((run.stdout or "") + (run.stderr or "")).lower():
+        return False
+    return None
+
+
+def _await_account_absent(account: str, *, timeout: float | None = None, sleep=None,
+                          clock=None, probe=None):
+    """Poll a resolver until it stops answering for `account`, boundedly. Returns the last answer
+    (`False` once it converged, `True`/`None` otherwise). `probe` defaults to this process's own
+    lookup; macOS passes a fresh-process one."""
+    import time
+
+    sleep = sleep or time.sleep
+    clock = clock or time.monotonic
+    ask = probe or (lambda: _posix_account_exists(account))
+    limit = ACCOUNT_RESOLVER_WAIT_SECONDS if timeout is None else timeout
+    deadline = clock() + limit
+    answer = ask()
+    while answer is not False and clock() < deadline:
+        sleep(_ACCOUNT_RESOLVER_POLL_SECONDS)
+        answer = ask()
+    return answer
 
 
 def _posix_account_exists(account: str):

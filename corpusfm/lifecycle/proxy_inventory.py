@@ -33,6 +33,12 @@ from .schema import PROXY_TYPES
 # system path, which is the mechanical form of "a system Apache is never detected".
 FMS_NGINX_CONF = ("NginxServer", "conf", "fms_nginx.conf")
 FMS_APACHE_CONF = ("HTTPServer", "conf", "extra", "httpd-proxy.conf")
+#: macOS (packet 1464, observed on FMS 26.0.3): the FMS-documented dummy include INSIDE the 443
+#: virtual host (`httpd-ssl.conf` line 233). CORPUSfm is HTTPS-only there, as it is behind nginx.
+FMS_APACHE_SSL_CONF = ("HTTPServer", "conf", "extra", "httpd-proxy-ssl.conf")
+#: The configuration FMS starts the SYSTEM `/usr/sbin/httpd` with (`-f`). The binary is not under
+#: the FMS root, so the configuration argument is the identity, as it is for Linux nginx.
+FMS_APACHE_MAIN_CONF = ("HTTPServer", "conf", "httpd.conf")
 FMS_APACHE_BIN = ("HTTPServer", "bin", "httpd")
 FMS_NGINX_BIN = ("NginxServer", "nginx")
 
@@ -79,6 +85,9 @@ class PlatformProbe:
     # Linux only: which FMS-bundled front is serving, when it can be established.
     linux_active_front: str | None = None      # "fms-nginx" | "apache" | None
     extra: dict = field(default_factory=dict)
+    # macOS only (packet 1464): FMS's Apache is the one front; `linux_active_front` carries its
+    # observed activity in the same vocabulary.
+    is_macos: bool = False
 
 
 def _marker_state(text: str) -> str:
@@ -425,6 +434,95 @@ def linux_active_front(fms_root: Path | None, *, runner=None, exe_of=None,
     return decide_active_front(observed)
 
 
+_NETSTAT_PROCESS = re.compile(r"\s(\S+):(\d+)\s")
+
+
+def apache_config_argument(args: str | None) -> str | None:
+    """The `httpd -f` argument from one `ps -o args=` line, or None.
+
+    The real value contains a space (`FileMaker Server`), so it is everything after the LAST ` -f `
+    up to the next option, compared by the caller to one exact path — a mis-parse cannot match.
+    """
+    if not args or " -f " not in args:
+        return None
+    value = args.rsplit(" -f ", 1)[1]
+    value = re.split(r"\s+-[A-Za-z]\b", value, maxsplit=1)[0].strip()
+    return value or None
+
+
+def macos_active_front(fms_root: Path | None, *, runner=None) -> str | None:
+    """`"apache"` when every `:443` listener is FMS's Apache, else None (packet 1464).
+
+    `netstat -anv -p tcp` names each listener's process and pid without root; `ps -o args=` gives
+    the command line. FMS runs the SYSTEM `/usr/sbin/httpd`, so a listener is attributed by its
+    `-f <FMS root>/HTTPServer/conf/httpd.conf` argument — an exact path, never a name or prefix.
+    Anything unattributed among the listeners makes the answer unknown, as on Linux.
+    """
+    if fms_root is None:
+        return None
+    run = runner or (lambda argv: subprocess.run(argv, capture_output=True, text=True, timeout=10))
+    # THE HOLDERS FIRST (packet 1464). netstat's pid column is the socket's LAST user, not its
+    # holder: on VM-SEQUOIA-FMS21, after FMS's Apache restarted its workers, the :443 listener named
+    # pid 2007, which no longer existed, so the front read as unknown and an upgrade refused at
+    # proxy. `lsof` (run as root, as the installer and lifecycle are) lists every process holding
+    # the listening socket. As an unprivileged user it lists nothing, and netstat remains the route.
+    try:
+        held = run(["/usr/sbin/lsof", "-nP", "-iTCP:443", "-sTCP:LISTEN", "-Fp"])
+        holders = sorted({int(line[1:]) for line in (held.stdout or "").splitlines()
+                          if line.startswith("p") and line[1:].isdigit()})
+    except Exception:
+        holders = []
+    if holders:
+        return _all_fms_apache(holders, fms_root, run)
+    try:
+        listing = run(["/usr/sbin/netstat", "-anv", "-p", "tcp"])
+    except Exception:
+        return None
+    pids: list[int] = []
+    pid_column = None
+    for line in (listing.stdout or "").splitlines():
+        fields = line.split()
+        if fields[:1] == ["Proto"] and pid_column is None:
+            # macOS 15 (Sequoia) prints a bare `pid` column; macOS 26 prints `process:pid`, which
+            # the pattern below reads. The header names its columns with two two-word labels
+            # ("Local Address", "Foreign Address"), so a data row's index is two less.
+            if "pid" in fields:
+                pid_column = fields.index("pid") - 2
+            continue
+        if len(fields) < 5 or "LISTEN" not in fields:
+            continue
+        local = fields[3]
+        if local.rsplit(".", 1)[-1] != "443":
+            continue
+        found = [int(m.group(2)) for m in _NETSTAT_PROCESS.finditer(" " + line + " ")]
+        if not found and pid_column is not None and len(fields) > pid_column \
+                and fields[pid_column].isdigit():
+            found = [int(fields[pid_column])]
+        if not found:
+            # A listener whose owner cannot be read is unattributed: the answer is unknown.
+            return None
+        for pid in found:
+            if pid not in pids:
+                pids.append(pid)
+    if not pids:
+        return None
+    return _all_fms_apache(pids, fms_root, run)
+
+
+def _all_fms_apache(pids, fms_root, run) -> str | None:
+    """`"apache"` when every pid is FMS's Apache by its exact `-f` config argument, else None."""
+    expected = _canonical_text(str(Path(fms_root, *FMS_APACHE_MAIN_CONF)))
+    for pid in pids:
+        try:
+            proc = run(["/bin/ps", "-o", "args=", "-p", str(pid)])
+        except Exception:
+            return None
+        argument = apache_config_argument((proc.stdout or "").strip())
+        if not argument or not os.path.isabs(argument) or _canonical_text(argument) != expected:
+            return None
+    return "apache"
+
+
 def _read_listener(pid: int) -> ListenerProcess:  # pragma: no cover - /proc is Linux-only
     """Three bounded reads for one pid. Every failure becomes None, never an exception."""
     exe = _exe_of_pid(pid)
@@ -472,6 +570,11 @@ def inventory(*, platform_probe: PlatformProbe | None = None) -> tuple[ProxyObse
         out.append(_observe_claris_nginx(probe))
         out.append(_absent("fms-nginx", "Linux-only front"))
         out.append(_absent("apache", "Linux-only front"))
+    elif probe.is_macos:
+        out.append(_observe_linux(probe, "apache", FMS_APACHE_SSL_CONF))
+        out.append(_absent("fms-nginx", "FileMaker Server on macOS serves through Apache"))
+        out.append(_absent("iis", "Windows-only front"))
+        out.append(_absent("claris-nginx", "Windows-only front"))
     else:
         out.append(_observe_linux(probe, "fms-nginx", FMS_NGINX_CONF))
         out.append(_observe_linux(probe, "apache", FMS_APACHE_CONF))
@@ -639,6 +742,11 @@ def _real_probe(*, prefix: str = "/corpusfm", iis_app_dir=None, metadata_dir=Non
         return probe_from_windows_report(
             root, windows_probe(root, prefix=prefix, iis_app_dir=iis_app_dir,
                                 metadata_dir=metadata_dir, script=script))
+    from . import layout as _host
+
+    if _host.host_is_macos():
+        return PlatformProbe(is_windows=False, is_macos=True, fms_root=root,
+                             linux_active_front=macos_active_front(root))
     return PlatformProbe(is_windows=False, fms_root=root,
                          linux_active_front=linux_active_front(root))
 

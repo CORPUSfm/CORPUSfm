@@ -1,0 +1,43 @@
+{
+  "app": "1",
+  "git": "2.56.1",
+  "min_macos": "13.0",
+  "notarized": true,
+  "payloads": [
+    {
+      "asset_id": 821266883,
+      "file": "cfm-macos-git-2.56.1-arm64-2.tar.gz",
+      "release_tag": "macos-runtime-2",
+      "sha256": "47f1e0d2e50716fc0b304c3b021baa399eeca1a0a238fc670fe0d1aa3bf763ed",
+      "size": 16441075
+    },
+    {
+      "asset_id": 821266884,
+      "file": "cfm-macos-git-2.56.1-source-2.tar.gz",
+      "release_tag": "macos-runtime-2",
+      "sha256": "9042a74a4689495431ac0537fe6a0f2099c3a60928f307519ceba946e97389be",
+      "size": 8512541
+    },
+    {
+      "asset_id": 821266874,
+      "file": "cfm-macos-python-3.13.18-arm64-2.tar.gz",
+      "release_tag": "macos-runtime-2",
+      "sha256": "1945b1c0f12bb466a39f2437d4a45b70376ab741a186af4874f7ed4a7c24f79f",
+      "size": 25191390
+    },
+    {
+      "asset_id": 821267558,
+      "file": "cfm-macos-app-arm64-1.tar.gz",
+      "release_tag": "macos-app-1",
+      "revision": "app-1",
+      "sha256": "07ec10ba4b1b3595b5cfa1a3bb5c91360a2c1585d18686303e14703796d1bf72",
+      "size": 198117
+    }
+  ],
+  "python": "3.13.18",
+  "python_pbs_tag": "20261110",
+  "repository": "CORPUSfm/CORPUSfm",
+  "revision": "2",
+  "schema_version": 1,
+  "signed": true
+}

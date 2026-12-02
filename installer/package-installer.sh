@@ -136,6 +136,29 @@ LINUX_RUNTIME_MEMBERS=(
     installer/linux/uninstall.sh
     installer/bootstrap/linux/bootstrap.sh
 )
+# The macOS runtime (packet 1464). The repository members mirror Linux's; the PINNED PAYLOADS
+# (Python, Git and Git's corresponding source, plus their records) are acquired below from the
+# immutable public runtime releases named in installer/macos/runtime-payloads.json and appended as
+# `macos-runtime/<file>` members. They are never read from a working tree.
+MACOS_RUNTIME_MEMBERS=(
+    installer/requirements-server.txt
+    installer/constraints-server-py313.txt
+    installer/constraints-server-mac-py313.txt
+    installer/macos/_cfm_lib.sh
+    installer/macos/cfm-db-helper.sh
+    installer/macos/cfm-proxy-exec.sh
+    installer/macos/cfm-tmpfiles
+    installer/macos/corpusfm-proxy.sh
+    installer/macos/corpusfm-recovery.sh
+    installer/macos/corpusfm-update.sh
+    installer/macos/uninstall.sh
+    installer/bootstrap/macos/bootstrap.sh
+)
+MACOS_PAYLOAD_PINS="installer/macos/runtime-payloads.json"
+# The macOS package is Apple silicon only (developer, packet 1464). The pin set still records the
+# x86_64 payloads for the separate Intel installer; this package ships only these architectures
+# (plus the architecture-free Git source archive the GPL requires).
+MACOS_PACKAGE_ARCHITECTURES="arm64"
 
 # ══ MATERIALIZE ════════════════════════════════════════════════════════════════════════════════
 if [[ "$PHASE" != finalize ]]; then
@@ -168,6 +191,13 @@ VER="0.$REV"
 INSTALLER_SOURCE_COMMIT="$(git rev-parse HEAD)"
 SERIES="${CORPUSFM_INSTALLER_SERIES:-series-2}"
 PACKAGE_KIND="${CORPUSFM_INSTALLER_PACKAGE_KIND:-ordinary}"
+# macOS is OPT-IN. Without it this builds the Linux and Windows release exactly as before. A macOS
+# release is published on its own, never as the Latest release those two platforms read.
+INCLUDE_MACOS="${CORPUSFM_INSTALLER_INCLUDE_MACOS:-0}"
+[[ "$INCLUDE_MACOS" == 0 || "$INCLUDE_MACOS" == 1 ]] || {
+    echo "Refusing: CORPUSFM_INSTALLER_INCLUDE_MACOS must be 0 or 1" >&2
+    exit 1
+}
 BRIDGE_TARGET_SERIES="${CORPUSFM_BRIDGE_TARGET_SERIES:-}"
 DISTRIBUTION_ROOT="outputs/server"
 SERIES_DIR="$DISTRIBUTION_ROOT/$SERIES"
@@ -209,7 +239,11 @@ git diff --quiet -- \
     installer/windows/cfm-verify-bootstrap-handoff.ps1 \
     installer/linux/cfm-verify-installer-bundle.sh \
     installer/linux/cfm-verify-bootstrap-handoff.sh \
-    installer/bootstrap/linux/bootstrap.sh installer/bootstrap/windows/bootstrap.ps1 || {
+    installer/bootstrap/linux/bootstrap.sh installer/bootstrap/windows/bootstrap.ps1 \
+    installer/macos/install.sh installer/macos/_cfm_lib.sh \
+    installer/macos/cfm-verify-installer-bundle.sh installer/macos/cfm-verify-bootstrap-handoff.sh \
+    installer/macos/CORPUSfm-Setup.command \
+    "${MACOS_RUNTIME_MEMBERS[@]}" "$MACOS_PAYLOAD_PINS" || {
     echo "Refusing: a shipped installer file differs from HEAD; commit it before packaging" >&2
     exit 1
 }
@@ -297,6 +331,69 @@ cp "$SOURCE_BUNDLE" "$CANDIDATE/payload/corpusfm.bundle"
 cp "$ASSETS_ZIP" "$CANDIDATE/payload/corpusfm-assets.zip"
 cp "$ASSET_MANIFEST" "$CANDIDATE/payload/assets.json"
 
+# ── macOS runtime payloads (packet 1464) ──────────────────────────────────────────────────────
+# Acquired from the pinned public releases named in the pins, anonymously, each
+# verified for size and SHA-256 before it may enter the candidate. A local custody copy under
+# dist/macos-runtime/<revision>/ is used only when its bytes match the pin exactly — it is a cache,
+# never an authority, so a stale local file cannot ship.
+MACOS_PAYLOAD_DIR="$BUILD_DIR/macos-runtime"
+if [[ "$INCLUDE_MACOS" == 1 ]]; then
+mkdir -p "$MACOS_PAYLOAD_DIR"
+MACOS_PAYLOAD_MEMBERS="$(PINS="$MACOS_PAYLOAD_PINS" OUT="$MACOS_PAYLOAD_DIR" \
+    CACHE_ROOT="$ROOT/dist/macos-runtime" ARCHS="$MACOS_PACKAGE_ARCHITECTURES" python3 - <<'PY'
+import hashlib
+import json
+import os
+import shutil
+import urllib.request
+from pathlib import Path
+
+pins = json.loads(Path(os.environ["PINS"]).read_text(encoding="utf-8"))
+if pins.get("schema_version") != 1 or not pins.get("payloads"):
+    raise SystemExit("installer/macos/runtime-payloads.json is not a schema-1 pin set")
+out = Path(os.environ["OUT"])
+cache_root = Path(os.environ["CACHE_ROOT"])
+
+
+def digest(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+archs = os.environ["ARCHS"].split()
+shipped = [e for e in pins["payloads"]
+           if "-source-" in e["file"] or any(f"-{a}-" in e["file"] for a in archs)]
+members = []
+for entry in shipped:
+    name, size, sha = entry["file"], int(entry["size"]), entry["sha256"]
+    if "/" in name or not name.startswith("cfm-macos-"):
+        raise SystemExit(f"refusing payload name {name!r}")
+    target = out / name
+    # CORPUSfm.app has its own revision directory; Python, Git and its source share the pin set's.
+    cached = cache_root / str(entry.get("revision", pins["revision"])) / name
+    if cached.is_file() and cached.stat().st_size == size and digest(cached) == sha:
+        shutil.copyfile(cached, target)
+    else:
+        request = urllib.request.Request(
+            f"https://github.com/{pins['repository']}/releases/download/{entry['release_tag']}/{name}",
+            headers={"User-Agent": "CORPUSfm-installer-packager"})
+        with urllib.request.urlopen(request, timeout=300) as response, open(target, "wb") as sink:
+            shutil.copyfileobj(response, sink)
+    if target.stat().st_size != size or digest(target) != sha:
+        raise SystemExit(f"macOS payload {name} does not match its pin")
+    members.append(f"macos-runtime/{name}")
+records = dict(pins, payloads=shipped, package_architectures=archs)
+(out / "records.json").write_text(json.dumps(records, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+members.append("macos-runtime/records.json")
+print("\n".join(members))
+PY
+)" || { echo "Refusing: the macOS runtime payloads could not be acquired and verified" >&2; exit 1; }
+while IFS= read -r _m; do [[ -z "$_m" ]] || MACOS_RUNTIME_MEMBERS+=("$_m"); done <<< "$MACOS_PAYLOAD_MEMBERS"
+fi
+
 # stage_platform <platform> <entry-point> <readme-file> <outer-source-file>...
 stage_platform() {
     local platform="$1" entry="$2" readme="$3"; shift 3
@@ -307,10 +404,15 @@ stage_platform() {
     cp "$readme" "$outer/READ-ME-FIRST.txt"
     [[ "$PACKAGE_KIND" != bridge ]] || cp "$BRIDGE_JSON" "$outer/bridge.json"
     if [[ "$platform" == windows ]]; then members=("${WINDOWS_RUNTIME_MEMBERS[@]}")
+    elif [[ "$platform" == macos ]]; then members=("${MACOS_RUNTIME_MEMBERS[@]}")
     else members=("${LINUX_RUNTIME_MEMBERS[@]}"); fi
     for f in "${members[@]}"; do
         mkdir -p "$runtime/$(dirname "$f")"
-        cp -p "$f" "$runtime/$f"
+        if [[ "$f" == macos-runtime/* ]]; then
+            cp -p "$MACOS_PAYLOAD_DIR/${f#macos-runtime/}" "$runtime/$f"
+        else
+            cp -p "$f" "$runtime/$f"
+        fi
     done
 }
 
@@ -340,6 +442,38 @@ be omitted when re-running the package on that installation.
 Keep every extracted file together. The verified bundle carries both its application source and
 its installer runtime. Public acquisition and updates are anonymous; no GitHub credential is used.
 After a successful install, the installed bootstrap is the durable entry point.
+TXT
+
+MAC_README="$BUILD_DIR/macos-readme.txt"
+cat > "$MAC_README" <<TXT
+CORPUSfm installer $VER  (macOS)
+
+RECOMMENDATION: install on a DEVELOPMENT or STAGING FileMaker Server, not your production server.
+Applying the reverse proxy RESTARTS the FMS web server (Apache) — a few-second interruption of
+WebDirect, the Data & OData APIs, and the Admin Console. Uninstall restarts it too.
+
+Run ON the co-located FileMaker Server Mac (FMS 2024/2025/2026, FM 21+), as an administrator.
+This package is for Apple silicon (arm64) Macs only; it carries no Intel runtime.
+
+After the .pkg finishes, CORPUSfm is NOT installed yet. Open CORPUSfm-Setup.command in the
+staged folder (the .pkg opens it in Terminal for you when it can); it explains what will happen and
+then runs the installer. Or, in Terminal:
+
+    cd "/Library/Application Support/CORPUSfm-staging/$VER"   # where the .pkg staged these files
+
+    sudo bash install.sh
+
+No Xcode, Command Line Tools or Homebrew is needed: the package carries its own Python and Git.
+CORPUSfm installs to /opt/CORPUSfm/ with its configuration and state under /private/etc and
+/private/var (the canonical forms of /etc and /var).
+Non-interactive: set FM_ADMIN_USER, FM_ADMIN_PASS, CORPUSFM_ADMIN_USER and CORPUSFM_ADMIN_PASS,
+then name all fresh-install locations explicitly:
+    sudo -E bash install.sh --silent --yes \\
+      --install-dir /opt/CORPUSfm \\
+      --fms-root "/Library/FileMaker Server" \\
+      --patch-hosting-dir /opt/CORPUSfm-Hosted
+Keep every extracted file together. Public acquisition and updates are anonymous; no GitHub
+credential is used. To repair or update later: sudo /opt/CORPUSfm/bin/corpusfm-installer
 TXT
 
 WIN_README="$BUILD_DIR/windows-readme.txt"
@@ -379,6 +513,13 @@ else
     stage_platform windows install.ps1 "$WIN_README" \
         windows/install.ps1 windows/_cfm_lib.ps1 windows/cfm-verify-installer-bundle.ps1 \
         windows/cfm-verify-bootstrap-handoff.ps1
+    # macOS ships in ordinary packages only, and only when opted in; exercise and bridge packages
+    # remain two-platform.
+    if [[ "$INCLUDE_MACOS" == 1 ]]; then
+        stage_platform macos install.sh "$MAC_README" \
+            macos/install.sh macos/_cfm_lib.sh macos/cfm-verify-installer-bundle.sh \
+            macos/cfm-verify-bootstrap-handoff.sh macos/CORPUSfm-Setup.command
+    fi
 fi
 
 # NO STANDALONE BOOTSTRAP (public decision D14). The public release publishes no bootstrap outside
@@ -390,6 +531,7 @@ CANDIDATE="$CANDIDATE" SERIES="$SERIES" VER="$VER" COMMIT="$COMMIT" \
   BRIDGE_TARGET_SERIES="$BRIDGE_TARGET_SERIES" \
   WINDOWS_RUNTIME_MEMBERS="$(printf '%s\n' "${WINDOWS_RUNTIME_MEMBERS[@]}")" \
   LINUX_RUNTIME_MEMBERS="$(printf '%s\n' "${LINUX_RUNTIME_MEMBERS[@]}")" \
+  MACOS_RUNTIME_MEMBERS="$(printf '%s\n' "${MACOS_RUNTIME_MEMBERS[@]}")" \
   python3 - <<'PY'
 import json
 import os
@@ -438,6 +580,14 @@ candidate = {
         },
     },
 }
+if Path(os.environ["CANDIDATE"], "macos", "outer").is_dir():
+    candidate["platforms"]["macos"] = {
+        "entry_point": "install.sh",
+        "zip": f"corpusfm-installer-macos-{os.environ['VER']}.zip",
+        "runtime_members": os.environ["MACOS_RUNTIME_MEMBERS"].split(),
+        "executable_outer": executables(Path(os.environ["CANDIDATE"], "macos", "outer")),
+        "executable_runtime": executables(Path(os.environ["CANDIDATE"], "macos", "runtime")),
+    }
 Path(os.environ["CANDIDATE"], "candidate.json").write_text(
     json.dumps(candidate, indent=2, sort_keys=True) + "\n", encoding="utf-8"
 )
@@ -708,7 +858,7 @@ build_platform() { # <platform> <entry>
     # The entry point keeps its own explicit line: it is the one member whose mode is a contract
     # with whoever unzips the package by hand, not only with the installed bootstrap.
     restore_modes "$stage" "$BUILD_DIR/$platform-executable-outer.txt"
-    [[ "$platform" != linux ]] || chmod 755 "$stage/$entry"
+    [[ "$platform" == windows ]] || chmod 755 "$stage/$entry"
     write_installer_manifest "$stage" "$platform" "$entry"
     python3 "$ROOT/installer/zip_deterministic.py" "$BUILD_DIR/release/$zip_name" --base "$stage" --all
     local digest; digest="$(sha256_file "$BUILD_DIR/release/$zip_name")"
@@ -721,6 +871,15 @@ build_platform() { # <platform> <entry>
 build_platform linux install.sh
 echo
 build_platform windows install.ps1
+if [[ -d "$CANDIDATE/macos/outer" ]]; then
+    echo
+    build_platform macos install.sh
+    # The macOS signature verdict: every Mach-O in the payloads, against their pins (packet 1464).
+    python3 "$ROOT/installer/macos_signing.py" verify \
+        --package "$BUILD_DIR/release/corpusfm-installer-macos-$VER.zip" \
+        --architectures "$MACOS_PACKAGE_ARCHITECTURES" \
+        --report "$BUILD_DIR/release/macos-signature-map.json"
+fi
 
 RELEASE_DIR="$BUILD_DIR/release" SERIES="$SERIES" VER="$VER" COMMIT="$COMMIT" \
   INSTALLER_SOURCE_COMMIT="$INSTALLER_SOURCE_COMMIT" \
@@ -732,9 +891,11 @@ from pathlib import Path
 
 release_dir = Path(os.environ["RELEASE_DIR"])
 platforms = {}
-for platform in ("linux", "windows"):
+for platform in ("linux", "windows", "macos"):
     name = f"corpusfm-installer-{platform}-{os.environ['VER']}.zip"
     path = release_dir / name
+    if platform == "macos" and not path.is_file():
+        continue
     platforms[platform] = {
         "file": name,
         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),

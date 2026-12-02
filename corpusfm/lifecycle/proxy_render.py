@@ -32,7 +32,10 @@ from __future__ import annotations
 
 import hashlib
 import ntpath
+import re
 from typing import Mapping
+
+from . import layout as _host
 
 MARKER = "CORPUSFM"
 
@@ -172,6 +175,8 @@ def render_block(proxy_type: str, *, prefix: str, port: int, include_path: str |
         if not include_path:
             raise ValueError("an nginx rendering needs the path of its include file")
         lines.append(f'    include "{include_path}";')
+    elif proxy_type == "apache" and _host.host_is_macos():
+        lines.extend(_macos_apache_lines(prefix, port))
     elif proxy_type == "apache":
         # Stripped once, for the same reason as nginx above: the app serves unprefixed routes.
         lines.append(f"    ProxyPass {prefix}/ http://127.0.0.1:{port}/")
@@ -183,6 +188,61 @@ def render_block(proxy_type: str, *, prefix: str, port: int, include_path: str |
         raise ValueError(f"{proxy_type!r} has no marked-block rendering")
     lines.append(marker_line())
     return "\n".join(lines)
+
+
+#: The MCP CORS response policy, restated for the macOS Apache front (packet 1464). It must equal
+#: `corpusfm.app.web.app`'s CORSMiddleware `allow_headers`; a test holds the two together.
+MCP_CORS_ALLOW_HEADERS = ("Authorization", "Content-Type", "Accept", "Mcp-Protocol-Version",
+                          "Mcp-Session-Id", "Last-Event-ID")
+
+
+def _macos_apache_lines(prefix: str, port: int) -> list[str]:
+    """The marked block for FileMaker Server's Apache on macOS, inside its 443 virtual host.
+
+    Parity with the nginx include, in Apache's terms. The prefix is stripped once; the forwarded
+    metadata routes are claimed EXACTLY (`ProxyPassMatch ^…$`), never a descendant.
+
+    **CORS (packet 1327, Apache form).** FMS's `httpd.conf` sets `Access-Control-Allow-Origin
+    ${SERVER_NAME}`, `…-Allow-Credentials true` and `…-Allow-Headers` at server level, and mod_headers
+    merges server directives BEFORE location ones — so on a CORPUSfm response FMS has already
+    REPLACED the application's own values when these sections run. They therefore remove FMS's
+    values everywhere under the prefix, and on the MCP and discovery routes re-state the
+    application's own policy (`*`, no credentials, its preflight header list).
+    """
+    hsts = 'Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"'
+    lines = [
+        f'    ProxyPass "{prefix}/" "http://127.0.0.1:{port}/"',
+        f'    ProxyPassReverse "{prefix}/" "http://127.0.0.1:{port}/"',
+    ]
+    # The target MUST carry a backreference. Without one, Apache appends the whole request path
+    # to the target URL, and the app receives `<route><route>` (measured on VM-TAHOE-FMS26: every
+    # discovery route answered 404 through the front and 200 on loopback).
+    for route in forwarded_routes(prefix):
+        lines.append(f'    ProxyPassMatch "^({re.escape(route)})$" "http://127.0.0.1:{port}$1"')
+    lines += [
+        f'    <Location "{prefix}/">',
+        "        ProxyPreserveHost On",
+        '        RequestHeader set X-Forwarded-Proto "https"',
+        f'        RequestHeader set X-Forwarded-Prefix "{prefix}"',
+        "        Header unset Access-Control-Allow-Origin",
+        "        Header unset Access-Control-Allow-Credentials",
+        "        Header unset Access-Control-Allow-Headers",
+        f"        {hsts}",
+        "    </Location>",
+    ]
+    mcp = re.escape(f"{prefix}/mcp")
+    meta = "|".join(re.escape(r) for r in forwarded_routes(prefix))
+    lines += [
+        f'    <LocationMatch "^({mcp}(/.*)?|{meta})$">',
+        "        ProxyPreserveHost On",
+        '        Header set Access-Control-Allow-Origin "*"',
+        "        Header unset Access-Control-Allow-Credentials",
+        f'        Header set Access-Control-Allow-Headers "{", ".join(MCP_CORS_ALLOW_HEADERS)}" '
+        "\"expr=%{REQUEST_METHOD} == 'OPTIONS'\"",
+        f"        {hsts}",
+        "    </LocationMatch>",
+    ]
+    return lines
 
 
 _HSTS_LINE = 'add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;'

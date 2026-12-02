@@ -14,6 +14,7 @@ and reads nothing from the environment.
 from __future__ import annotations
 
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -23,6 +24,23 @@ WINDOWS = "windows"
 LOCATOR_FILENAME = "locator.json"
 LOCK_FILENAME = "lifecycle.lock"
 JOURNAL_FILENAME = "lifecycle-journal.json"
+
+#: macOS is a POSIX platform with two differences that matter here (packet 1464): `/etc` and `/var`
+#: are symbolic links into `/private`, so the recorded paths are the canonical `/private/...` forms
+#: every realpath comparison produces; and `/run` cannot exist on the sealed system volume, so the run
+#: directory is `/private/var/run/corpusfm` — like `/run`, cleared at every boot.
+MACOS_ROOT = Path("/private")
+
+#: The host decision, in ONE place. The test suite runs on a macOS development machine and its
+#: POSIX fixtures describe Linux; `tests/conftest.py` pins this to `"linux"` and a macOS test opts in
+#: with `"darwin"`. Set only in-process — never read from the environment.
+HOST_PLATFORM_OVERRIDE: str | None = None
+
+
+def host_is_macos() -> bool:
+    """True on a macOS host. The only source of the macOS branch anywhere in the lifecycle."""
+    return (HOST_PLATFORM_OVERRIDE or sys.platform) == "darwin"
+
 
 WINDOWS_REGISTRY_ROOT = "HKEY_LOCAL_MACHINE"
 WINDOWS_REGISTRY_SUBKEY = r"SOFTWARE\CORPUSfm\Installation"
@@ -49,13 +67,17 @@ class LifecycleLayout:
         return str(self.locator_file)
 
 
-def posix_layout(root: Path | str = Path("/")) -> LifecycleLayout:
-    """The Linux layout. ``root`` exists so a test can build the same shape under a temp dir."""
+def posix_layout(root: Path | str = Path("/"), *, macos: bool = False) -> LifecycleLayout:
+    """The POSIX layout. ``root`` exists so a test can build the same shape under a temp dir.
+
+    ``macos`` moves only the lock: ``<root>/var/run`` instead of ``<root>/run`` (see `MACOS_ROOT`).
+    """
     base = Path(root)
+    run = base / "var" / "run" / "corpusfm" if macos else base / "run" / "corpusfm"
     return LifecycleLayout(
         kind=POSIX,
         locator_dir=base / "etc" / "corpusfm",
-        lock_file=base / "run" / "corpusfm" / LOCK_FILENAME,
+        lock_file=run / LOCK_FILENAME,
         journal_file=base / "var" / "lib" / "corpusfm" / "state" / JOURNAL_FILENAME,
     )
 
@@ -79,8 +101,15 @@ def windows_layout(program_data: Path | str = Path(r"C:\ProgramData")) -> Lifecy
     )
 
 
+def macos_layout() -> LifecycleLayout:
+    """The macOS layout: the POSIX shape under `/private`, lock in `/private/var/run`."""
+    return posix_layout(MACOS_ROOT, macos=True)
+
+
 def platform_layout() -> LifecycleLayout:
     """The real layout for this machine. Reads no configuration and accepts no override."""
     if os.name == "nt":  # pragma: no cover - platform-specific
         return windows_layout()
+    if host_is_macos():
+        return macos_layout()
     return posix_layout()

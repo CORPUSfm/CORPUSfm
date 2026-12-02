@@ -1257,6 +1257,12 @@ def _px_lease(credential_input: str, *, prompter=None):
 
 
 def _px_result_payload(run, *, next_action: str = "") -> dict[str, Any]:
+    if not next_action:
+        # A refusal carries its reason and the administrator's steps per front; without this the
+        # installer could only say "correct the reported condition" (VM-SEQUOIA-FMS21, packet 1464).
+        refusals = [f"{o.proxy_type}: {o.detail}" + "".join(f" {step}" for step in o.operator_steps)
+                    for o in run.outcomes if o.action == "refuse"]
+        next_action = " ".join(refusals)
     return {
         "result": run.result,
         "operation_id": run.operation_id,
@@ -1415,7 +1421,12 @@ def _px_engine(*, prefix: str, port: int, fms_root, install_dir, script=None,
         installation_root = fms_installation_root(fms_root) or Path(fms_root)
         fmsadmin = (Path(installation_root, "Database Server", "fmsadmin.exe") if is_windows else
                     Path(installation_root, "Database Server", "bin", "fmsadmin"))
-        activator = activator or px.real_activator(fmsadmin=fmsadmin)
+        if activator is None:
+            from . import layout as _host
+
+            await_reload = (px.MacApacheReload(installation_root)
+                            if not is_windows and _host.host_is_macos() else None)
+            activator = px.real_activator(fmsadmin=fmsadmin, await_reload=await_reload)
         # THE RECORDED PORT, passed through. Recovery reaches this same construction with
         # `record.web_internal_port`, so a restoration judges health by the identical rule.
         health_check = health_check or px.real_health_check(prefix=prefix,
@@ -2622,6 +2633,18 @@ def _ai_refusal(code: str, detail: str, *, disposition: str = "invalid_combinati
             "required_authority_operation": None,
             "mode_refusal": None, "findings": [{"code": code, "detail": detail}],
             "candidate": None}
+
+
+def _un_attempt_pending(layout):
+    """The install-attempt pending record, read through the attempt's own protection, or None."""
+    from . import install_attempt as ia
+    from .uninstall_resume import attempt_protection
+
+    try:
+        state = ia.classify(layout, attempt_protection())
+    except ia.AttemptRefused:
+        return None
+    return state.pending
 
 
 #: One code per result word, TOTAL over the vocabulary — never a `.get(..., 3)` default. A word
@@ -3849,6 +3872,12 @@ def _un_build_proxy_engine(layout):
     from . import uninstall_pending
 
     pending_record = uninstall_pending.read(layout)
+    if pending_record is None:
+        # An install-attempt discard keeps its pending record in the protected attempt container,
+        # not at the ordinary path (packet 1398), so reading only the ordinary one left every
+        # attempt that had published proxy edits unable to remove them — on any platform. Measured
+        # on VM-TAHOE-FMS26 (packet 1464): the discard retained `proxy_edits` on every rerun.
+        pending_record = _un_attempt_pending(layout)
     if pending_record is None or (
             pending_record.installation_id.lower() != record.installation_id.lower()):
         return None
@@ -3884,6 +3913,20 @@ def _un_emit(payload: dict) -> None:
 
     assert_no_secrets(payload, what="the uninstall report")
     print(json.dumps(payload, indent=2, sort_keys=True))
+
+
+def _un_emit_with_performed(payload: dict, performed, word: str) -> int:
+    """Emit a refusal that happened AFTER this invocation did work, carrying that work: what was
+    executed, retained and skipped, and every observation, plus the operation it belongs to."""
+    payload = dict(payload)
+    payload["executed"] = list(performed.executed)
+    payload["retained"] = list(performed.retained)
+    payload["skipped"] = list(performed.skipped)
+    payload["observations"] = list(performed.observations) + list(payload.get("observations") or ())
+    payload["operation_id"] = payload.get("operation_id") or performed.operation_id
+    payload["installation_id"] = payload.get("installation_id") or performed.installation_id
+    _un_emit(payload)
+    return _UN_EXIT_CODES[word]
 
 
 def _un_refusal(reason: str, detail: str, result: str = FAILED_BEFORE_CHANGE) -> dict:
@@ -3981,12 +4024,17 @@ def _uninstall(args, *, lifecycle=None, driver=None, collaborators=None, termina
     # terminal retirement removes the lock's own directory. Nothing else changes for anyone else.
     finishes = getattr(engine, "attempt_finishes_outside_lock", None)
     if finishes is not None and finishes(layout):
+        # `finish_attempt` records each durable change it makes, so a refusal after one is never
+        # called `failed_before_change` (packet 1464). Before any change the old answer stands.
+        finishing = Progress()
         try:
             report = engine.finish_attempt(layout, installation_id=raw["installation_id"],
-                                           posix_service_uid=posix_service_uid)
+                                           posix_service_uid=posix_service_uid,
+                                           progress=finishing)
         except ResumeRefused as exc:
-            _un_emit(_un_refusal(exc.reason, exc.detail))
-            return _UN_EXIT_CODES[FAILED_BEFORE_CHANGE]
+            word = MANUAL_ACTION_REQUIRED if finishing.mutated else FAILED_BEFORE_CHANGE
+            _un_emit(_un_refusal(exc.reason, exc.detail, result=word))
+            return _UN_EXIT_CODES[word]
         except TerminalCleanupRefused as exc:
             _un_emit(_un_refusal(type(exc).__name__, str(exc), result=MANUAL_ACTION_REQUIRED))
             return _UN_EXIT_CODES[MANUAL_ACTION_REQUIRED]
@@ -4013,8 +4061,37 @@ def _uninstall(args, *, lifecycle=None, driver=None, collaborators=None, termina
         # control plane are gone; outside the lock, the lifecycle retires those now-empty-or-stale
         # containers itself.  No path comes from the launcher.
         if report.finalized and getattr(report, "attempt_terminal", False):
-            report = engine.finish_attempt(layout, installation_id=raw["installation_id"],
-                                           posix_service_uid=posix_service_uid)
+            # The work THIS invocation performed is in `report`; retirement only adds to it. The
+            # retirement report used to replace it, so a completed discard printed `executed: []`
+            # (packet 1464). Its failure is reported with that work too, under the same result
+            # word the handlers below would give it.
+            # Reaching here, THIS invocation has already changed the machine: the frozen plan's
+            # work ran, and `_finalize_attempt` advanced the attempt record to terminal_pending
+            # (an attempt that was already there is routed outside the lock above, never here).
+            # So no refusal from retirement is `failed_before_change` (packet 1464):
+            #   * a refusal of authority will refuse again on a rerun → manual_action_required;
+            #   * any other lifecycle error leaves retirement owed, and a rerun finishes it
+            #     outside the lock → incomplete_safe.
+            performed = report
+            try:
+                finished = engine.finish_attempt(layout, installation_id=raw["installation_id"],
+                                                 posix_service_uid=posix_service_uid)
+            except ResumeRefused as exc:
+                return _un_emit_with_performed(
+                    _un_refusal(exc.reason, exc.detail, result=MANUAL_ACTION_REQUIRED),
+                    performed, MANUAL_ACTION_REQUIRED)
+            except TerminalCleanupRefused as exc:
+                return _un_emit_with_performed(
+                    _un_refusal(type(exc).__name__, str(exc), result=MANUAL_ACTION_REQUIRED),
+                    performed, MANUAL_ACTION_REQUIRED)
+            except LifecycleError as exc:
+                return _un_emit_with_performed(
+                    _un_refusal(type(exc).__name__, str(exc), result=INCOMPLETE_SAFE),
+                    performed, INCOMPLETE_SAFE)
+            report = dataclasses.replace(
+                finished, executed=tuple(performed.executed), retained=tuple(performed.retained),
+                skipped=tuple(performed.skipped),
+                observations=tuple(performed.observations) + tuple(finished.observations))
         elif report.finalized:
             cleaner = terminal_cleaner
             if cleaner is None:

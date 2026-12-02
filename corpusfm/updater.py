@@ -64,6 +64,13 @@ def _repo_root() -> Path:
     return Path(corpusfm.__file__).resolve().parent.parent
 
 
+def installed_git(repo_dir: Path) -> str:
+    """See :func:`corpusfm.buildstamp.installed_git`; this module's ``os`` decides the platform."""
+    from corpusfm.buildstamp import installed_git as _installed_git
+
+    return _installed_git(repo_dir, windows=os.name == "nt")
+
+
 def _run_git(repo_dir: Path, *args: str, timeout: int = 15) -> subprocess.CompletedProcess:
     # -c safe.directory=<repo>: trust this checkout regardless of who owns it. On a
     # dist/rsync deploy src/ is root-owned while the service runs as corpusfm, which
@@ -75,16 +82,8 @@ def _run_git(repo_dir: Path, *args: str, timeout: int = 15) -> subprocess.Comple
     # load-bearing: the update check runs `git fetch` and a blocking prompt here once froze the whole
     # web app — the route ran on the event loop and git sat waiting the full timeout every poll.
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "GCM_INTERACTIVE": "Never"}
-    git = "git"
-    if os.name == "nt":
-        # Services deliberately carry no ambient PATH.  The Windows installation records MinGit at
-        # this fixed sibling of ``src`` and the privileged updater uses the same executable; a
-        # check that falls back to PATH is a different authority and failed on the first live gate.
-        installed = repo_dir.parent / "git" / "cmd" / "git.exe"
-        if installed.is_file():
-            git = str(installed)
     return subprocess.run(
-        [git, "-c", f"safe.directory={repo_dir}", "-C", str(repo_dir), *args],
+        [installed_git(repo_dir), "-c", f"safe.directory={repo_dir}", "-C", str(repo_dir), *args],
         capture_output=True, text=True, timeout=timeout, env=env,
     )
 

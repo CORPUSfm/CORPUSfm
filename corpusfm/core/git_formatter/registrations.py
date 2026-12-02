@@ -119,6 +119,10 @@ def _run_git(args: list[str], env: Optional[dict] = None, timeout: int = 60):
     import os
     merged = dict(env if env is not None else os.environ)
     merged.update({"GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "GCM_INTERACTIVE": "Never"})
+    if args and args[0] == "git":
+        from corpusfm.buildstamp import installed_git
+        from corpusfm.updater import _repo_root
+        args = [installed_git(_repo_root()), *args[1:]]
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout, env=merged)
 
 

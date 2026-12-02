@@ -893,12 +893,15 @@ class ProxyEngine:
         # The shared activation failed: restore EVERY type in THIS cohort, then ONE restoration
         # restart. Types outside the cohort keep their results — an inactive success is not undone
         # because an unrelated active front failed.
+        why = getattr(self.activator, "failure", "") if not ok else \
+            "the front did not answer as healthy after activation"
         restored_all = True
         for planned in cohort:
             good, detail = self.restore(planned.proxy_type)
             restored_all = restored_all and good
             outcomes[planned.proxy_type] = replace(
-                outcomes[planned.proxy_type], restored=good, detail=detail)
+                outcomes[planned.proxy_type], restored=good,
+                detail=(f"{why}; {detail}" if why else detail))
 
         back_ok = self.activate(lease) if restored_all else False
         back_healthy = self.health("fms-web") if back_ok else False
@@ -1391,7 +1394,7 @@ def redact_argv(argv: Sequence[str]) -> list[str]:
     return out
 
 
-def real_activator(*, fmsadmin: Path | str, runner=None):
+def real_activator(*, fmsadmin: Path | str, runner=None, await_reload=None):
     """The ONE `fmsadmin` call site in this component. Cross-platform, argv only, absolute path.
 
     The credential reaches `fmsadmin` in that child's argv and there is no alternative channel —
@@ -1407,13 +1410,116 @@ def real_activator(*, fmsadmin: Path | str, runner=None):
 
     def activate(user: str, password: str) -> bool:
         argv = [str(fmsadmin), "restart", "httpserver", "-y", "-u", user, "-p", password]
+        # `await_reload` (packet 1464): on macOS `fmsadmin` returns 0 BEFORE Apache reloads, so a
+        # zero exit is not proof the published configuration is serving. The observer is given the
+        # pre-command evidence and must positively see the reload, or activation has failed.
+        activate.failure = ""
+        before = await_reload.snapshot() if await_reload is not None else None
         try:
             proc = run(argv)
-        except Exception:
+        except Exception as exc:
+            activate.failure = f"fmsadmin restart httpserver could not run ({type(exc).__name__})"
             return False
-        return getattr(proc, "returncode", 1) == 0
+        code = getattr(proc, "returncode", 1)
+        if code != 0:
+            activate.failure = f"fmsadmin restart httpserver exited {code}"
+            return False
+        if await_reload is not None and not await_reload.wait(before):
+            activate.failure = (f"fmsadmin restart httpserver exited 0 but FileMaker Server's web "
+                                f"server was not observed to reload within "
+                                f"{APACHE_RELOAD_WAIT_SECONDS}s")
+            return False
+        return True
 
+    activate.failure = ""
     return activate
+
+
+#: How long FileMaker's Apache may take to reload after `fmsadmin restart httpserver` returns.
+APACHE_RELOAD_WAIT_SECONDS = 60
+_APACHE_RELOAD_POLL_SECONDS = 0.25
+
+
+class MacApacheReload:
+    """Proof that FileMaker Server's Apache RELOADED after an activation command (packet 1464).
+
+    Measured on VM-TAHOE-FMS26: `fmsadmin restart httpserver` exits 0 before `httpd -k restart`
+    runs (two back-to-back calls produced ONE restart; a restoration restart landed ~8 s after the
+    health probe that judged it). Apache re-reads its configuration only when it restarts, and a
+    restart replaces every worker. So the proof is: the master changed, OR every worker that served
+    before the command is gone and at least one worker now runs that was created after it. The
+    configuration was published BEFORE the command, so a reload after the command loads it.
+
+    FMS's Apache is identified exactly as the inventory does — `/usr/sbin/httpd` with
+    `-f <FMS root>/HTTPServer/conf/httpd.conf` — never by name alone.
+    """
+
+    def __init__(self, fms_root, *, processes=None, sleep=None, clock=None, now=None,
+                 timeout: float | None = None):
+        import time
+
+        from .proxy_inventory import FMS_APACHE_MAIN_CONF
+
+        self._conf = str(Path(fms_root, *FMS_APACHE_MAIN_CONF))
+        self._processes = processes or self._psutil_processes
+        self._sleep = sleep or time.sleep
+        self._clock = clock or time.monotonic
+        self._now = now or time.time
+        self._timeout = APACHE_RELOAD_WAIT_SECONDS if timeout is None else timeout
+
+    @staticmethod
+    def _psutil_processes():
+        import psutil
+
+        rows = []
+        for proc in psutil.process_iter(["pid", "ppid", "cmdline", "create_time"]):
+            info = proc.info
+            rows.append((info.get("pid"), info.get("ppid"), tuple(info.get("cmdline") or ()),
+                         info.get("create_time")))
+        return rows
+
+    def _tree(self):
+        """`(master_pid, master_created, {worker_pid: created})` or None when no master is seen."""
+        ours = {}
+        for pid, ppid, cmdline, created in self._processes():
+            args = list(cmdline)
+            if not args or args[0] != "/usr/sbin/httpd" or "-f" not in args:
+                continue
+            if args[args.index("-f") + 1:args.index("-f") + 2] != [self._conf]:
+                continue
+            ours[pid] = (ppid, created)
+        masters = [pid for pid, (ppid, _c) in ours.items() if ppid not in ours]
+        if len(masters) != 1:
+            return None
+        master = masters[0]
+        workers = {pid: created for pid, (ppid, created) in ours.items() if ppid == master}
+        return master, ours[master][1], workers
+
+    def snapshot(self):
+        return self._now(), self._tree()
+
+    def wait(self, before) -> bool:
+        started, tree = before
+        deadline = self._clock() + self._timeout
+        while True:
+            if self._reloaded(started, tree, self._tree()):
+                return True
+            if self._clock() >= deadline:
+                return False
+            self._sleep(_APACHE_RELOAD_POLL_SECONDS)
+
+    @staticmethod
+    def _reloaded(started, before, now) -> bool:
+        if now is None:
+            return False
+        master, master_created, workers = now
+        if before is not None and master != before[0]:
+            return master_created is not None and master_created >= started
+        if not workers:
+            return False
+        if before is not None and set(before[2]) & set(workers):
+            return False
+        return all(created is not None and created >= started for created in workers.values())
 
 
 def real_upstream_listening(*, host: str = "127.0.0.1", timeout: float = 1.0):
@@ -1454,6 +1560,11 @@ def real_upstream_listening(*, host: str = "127.0.0.1", timeout: float = 1.0):
     return listening
 
 
+#: The statuses a reverse proxy gives for an upstream that refused the connection: nginx 502,
+#: Apache mod_proxy 503. Accepted ONLY with the internal port independently observed refusing.
+_NO_UPSTREAM_STATUSES = frozenset({502, 503})
+
+
 def real_health_check(*, prefix: str, internal_port: int, opener=None, host: str = "127.0.0.1",
                       connector=None):
     """Did the FRONT actually answer after the change? Never inferred from an exit code.
@@ -1484,6 +1595,12 @@ def real_health_check(*, prefix: str, internal_port: int, opener=None, host: str
     other 5xx stays unhealthy whether or not the upstream is absent, and a refused or unreadable
     front is unhealthy as before. The port is REQUIRED and comes from the caller's recorded
     authority; there is no default to drift from and no boolean a caller could assert instead.
+
+    **Apache says it with 503 (packet 1464, measured on VM-TAHOE-FMS26).** nginx answers a refused
+    upstream with 502; Apache's mod_proxy answers the same refusal with 503 (`AH01114: failed to make
+    connection to backend`). The macOS front is Apache, so a correct fresh-install route there read
+    503, was restored, and the install stopped. 503 joins 502 under the SAME independent condition —
+    the internal port observed refusing — and every other 5xx stays unhealthy.
     """
     import ssl
 
@@ -1513,7 +1630,7 @@ def real_health_check(*, prefix: str, internal_port: int, opener=None, host: str
         # from CORPUSfm is a live route; a refused connection is not.
         if 200 <= status < 500:
             return True
-        if status == 502:
+        if status in _NO_UPSTREAM_STATUSES:
             # `is False`, never merely falsy. `None` means the observation FAILED, and an
             # unanswerable question must not license accepting a bad gateway.
             return upstream_listening(port) is False

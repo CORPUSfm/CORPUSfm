@@ -205,7 +205,7 @@
     "corpusfm/artifact/merge.py": "51250b3628ae6c92b833abcd49f1fe38b66860c5704ef67dcb4d760ac39fc551",
     "corpusfm/artifact/readme.py": "18a5c5c70a50aefb230bc5eb75195e184341cbf2a917fba8fa2c960e28899e5a",
     "corpusfm/artifact/types.py": "b3f25ac5161199a32eb0e330f5ec193cf296d7057d389ab29eff3eca2f4010b6",
-    "corpusfm/buildstamp.py": "7b522f53f8ff7c299dfba5293c7281b7a66c8c29aaef8d7328540d83414acf89",
+    "corpusfm/buildstamp.py": "2bbd1fcfdf3d50104655be31bc41f7f30fac4803f1ba9c58f9237acdf4ab6324",
     "corpusfm/config.py": "16c5e15159639fee4d7e54175d607db504fdd1943d31296be7e213b899661236",
     "corpusfm/core/__init__.py": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b",
     "corpusfm/core/acceptance.py": "cbbf452176b48bf834ccde2f84bc7fca8e850c13e285812d9768eff17663737b",
@@ -238,7 +238,7 @@
     "corpusfm/core/git_formatter/__init__.py": "1c778eb78242878a421072d2af9a2593616c0e7089f42bdadeee8a09d02afc58",
     "corpusfm/core/git_formatter/_exporter.py": "0fd175a17b1f8c2df583ca22cf08861149e01a8605b019ab6b9f05cef021264f",
     "corpusfm/core/git_formatter/_renderer.py": "ec00073b5707be7f02fc0cf1fed19025142f52635fcc38d6081713b0642d07c8",
-    "corpusfm/core/git_formatter/registrations.py": "54184495beb7e9fda75508d8a83c25be1b3bf2932243429cbfebee161bffa548",
+    "corpusfm/core/git_formatter/registrations.py": "9a7a8d63564ca1534ca294b39d23a07479c535a60d55bf875ff7d51d8397ee7e",
     "corpusfm/core/graph_notes.py": "3106306c0bdcc486c5306dd01e093d548f388f211dd7e4280c42c050b6221ec9",
     "corpusfm/core/identity.py": "8991234bdba4ff5041d60d2e0abc0508c7cdadbe49fe02b242de6ff318c663f7",
     "corpusfm/core/instants.py": "039682d1a183e2eebe0ac1b024e63f495eba1b412362630c18cfd434f07d0a7b",
@@ -338,33 +338,33 @@
     "corpusfm/lifecycle/atomic.py": "c47138750e68b315d447f444981f14e34a3ee9c92f82bb737779c5e5f411b285",
     "corpusfm/lifecycle/bridge.py": "bca8a15cb246dc052fe69721a53442270b312a33ddb101a342b366d5cc7c226d",
     "corpusfm/lifecycle/bytecode_cleanup.py": "008bf10a5f831bc0ae7e40d39247238da4187b011a4e8d255905036a14e13a18",
-    "corpusfm/lifecycle/cli.py": "f7701439b41a814ed422381c41406ae46ab3e184f398928a0a64270edb36184c",
-    "corpusfm/lifecycle/composition.py": "9141591092141f8dfe21deff8fb6641170a6dd60f1edad517b03889771556c0c",
+    "corpusfm/lifecycle/cli.py": "238fd5ec75995c9df8287e8ea86a51ebab3dfcd08338e591479a678f4d422066",
+    "corpusfm/lifecycle/composition.py": "6c0434377aa7fe64ffd7788fb45e8a50b0d71cf3b0b821a44bdf74482f3dceb1",
     "corpusfm/lifecycle/consent.py": "ba8d7d1c801afa560a11ecba35c7ddaceeeba0394479e8308deb2fe9fd2a3e19",
     "corpusfm/lifecycle/corpus_identity.py": "2f9c16e4a084dbf8e355d4dacde63764296e2565cea5f35687a0e521e81e1e68",
     "corpusfm/lifecycle/errors.py": "94c383e684427175475795fca5a244c211125f83532d5797b6296ea66e693ff7",
-    "corpusfm/lifecycle/fms_folders.py": "ae7877f1937b06fe214cd60bbb1ee8807cd8542984cdade67d494c4849a386b0",
-    "corpusfm/lifecycle/install_attempt.py": "9a1bffa555deac4eed9c92a120b62016ac1e7cb26d5324c3ba27538d968466a3",
+    "corpusfm/lifecycle/fms_folders.py": "9e7f56a0760b33de7c35c68f5855e057379b7d3775d945aab9eacdfba0970d27",
+    "corpusfm/lifecycle/install_attempt.py": "9e76099fd6dbee8661bcb09a729e59ba53d0e25204af5498d7bf83ec3155f708",
     "corpusfm/lifecycle/installer_channel.py": "0171a6e69036d03902d928ccd9d89e8e9d751d4c49e621a8da03dc74da7f6101",
     "corpusfm/lifecycle/installer_channel_observer.py": "fe10601d68312c8f5acc0f2c4f517656e70d3ad7c19d76195066078fd023bba0",
-    "corpusfm/lifecycle/installer_disposition.py": "adeaa4cd7d26343482b88c4af04aa6dd60aecb7091a2bbf5ac41e2e173a1d838",
+    "corpusfm/lifecycle/installer_disposition.py": "a17b7de5d189dd01d18a1bb930c2027733273e4eaa555e0a04da80890bee0dea",
     "corpusfm/lifecycle/journal.py": "fdf9434cadac45f0c2c28641b5615deaf2b425a606c100cbd9aaaf5c33472fb8",
     "corpusfm/lifecycle/key_migration.py": "f1841cefe44940acd9733cda52b7df1c883d3c7bd438b2c21fb1873e9f7c8550",
     "corpusfm/lifecycle/key_provisioning.py": "c454ec2a273b517b87d04d1b45aa47fd559d85990143d189be29d2527268f831",
-    "corpusfm/lifecycle/layout.py": "f4e2b769e3ddab3eef5318000ce49d5d609c9056eab6e4b7f44925b8d2980e15",
+    "corpusfm/lifecycle/layout.py": "616f5612f057c2193b9ef4eed079a96b0951b4e4575df66847b7b7f222412d16",
     "corpusfm/lifecycle/locator.py": "fdbd12f941e5a9013d1941fe80ed375d1e8d141376ade52e308c40319f7b4234",
     "corpusfm/lifecycle/lock.py": "17411a7c7365d7ee47facb01b2f6c5434a5953dffaa56afe031d9dfb08686be7",
     "corpusfm/lifecycle/manifest.py": "b5438a899a007f56af4fb491ec91901fb0accf3a3a32a087d5f4db17ca3fe2b1",
-    "corpusfm/lifecycle/os_layout.py": "e88ff7ef72583ed6a1224e7069b9d764b8e618e04a9e69e85a2dcc0fe1125d7f",
+    "corpusfm/lifecycle/os_layout.py": "c40834c79b3adc75145a064781ae6f7ce1b60ddb004ba2242f6f7399a709500d",
     "corpusfm/lifecycle/outcome_publisher.py": "3b368dbec41a41c97bf0607a925ea98fdcce757abcc339483d8667f9578830e3",
     "corpusfm/lifecycle/output.py": "d4ee672eb20e1a77b2f7535c81d07b2939142e3a81a0ebb34b68b7bd9607b405",
     "corpusfm/lifecycle/patch_compartment.py": "61ea9340471841e289d0d1e839bb8f248cfa097b5e3d61c728598afee233ca83",
     "corpusfm/lifecycle/privilege.py": "c9ba805254268d6191dc3540c3c1db46efe42d5b7c7d0eb14a93fc0285ba89d6",
     "corpusfm/lifecycle/protection.py": "c19be6c298e3a01f42de5e583342433df8c3e056761fa4705a7f6160eb7e522f",
-    "corpusfm/lifecycle/proxy_inventory.py": "a2a4a7bc1ace8e7784b956ad085113ec7adba2e7c1471a9773acefa57428475c",
+    "corpusfm/lifecycle/proxy_inventory.py": "ad7b16dfbb87c2ff051a372019737a1f771b3eab0368c6fac480ed662edec7c3",
     "corpusfm/lifecycle/proxy_policy.py": "278e42701752c68bc92ce250fe21dff80a17591c4f99aa8f23c397e8008f7d46",
-    "corpusfm/lifecycle/proxy_render.py": "5a8d2e63d694153e1185014edd46796770bec01006e38a20cff0ca15d13dd552",
-    "corpusfm/lifecycle/proxy_transaction.py": "3adff53626e27557742a23d9c81bfc7eb4a20d58730e06facc661920405c18d0",
+    "corpusfm/lifecycle/proxy_render.py": "666ed306bd6c565f0a33501e978e68d1f9b5c3202c276dc315b7f1770998f722",
+    "corpusfm/lifecycle/proxy_transaction.py": "3aacac4e7ffe70909acc03a6d4e40ec7944ff409dae21d6558c212d59157f061",
     "corpusfm/lifecycle/published.py": "69a06a1ebbb76cde769e6e6e5fe60a033c2d27d771811d800bd85df17af462a7",
     "corpusfm/lifecycle/recovery_cli.py": "d24fb0286bcf611ea13800d9ff4f49274fe992d2c1c3bef2235f7d5d0347bfc9",
     "corpusfm/lifecycle/recovery_format.py": "3753de099ff38d3c97d7bd960cd2181f3e291cfa70766abb1222f68f361b1f83",
@@ -373,25 +373,25 @@
     "corpusfm/lifecycle/runtime_storage.py": "e2374738922e45e83b6049a8e7fcbcc1f0921034c66434ebffdeae7f061dcea0",
     "corpusfm/lifecycle/schema.py": "7180d91a2098a37547f23adae8b4ce9eba0b5e0ad93f45293e6e56f406cfc938",
     "corpusfm/lifecycle/secret_guard.py": "e34048c678af07cd661292159750133cf4da204e294a098033e24aab1c0e7fb4",
-    "corpusfm/lifecycle/service_binding.py": "b17e18b60f1d140af416089d06b687a2a9a8152d192dedf7e5faca61e785ff56",
-    "corpusfm/lifecycle/service_control.py": "05bf53d7c28da95c761edee71d647051f7efee26a4e0d95bef00f354e31cff6c",
-    "corpusfm/lifecycle/service_identity.py": "3b2467799c2ccab4d2e44eecc4254bef520dc3ff8cf69f7f36575d04dd8723b4",
+    "corpusfm/lifecycle/service_binding.py": "7e39d27a93df7f259e531834ca88e24816ca5ed97ce8e4df1e0f9b1e95e553b4",
+    "corpusfm/lifecycle/service_control.py": "06ac85f8627340d0a657dcf3d5f6373951d83d5898d03455e7fc59b1684fb249",
+    "corpusfm/lifecycle/service_identity.py": "2d3092a31d9ca95f04f915e1049bd93629841d78639783b1a290d5c8f296383b",
     "corpusfm/lifecycle/session.py": "5cdd9be83464d8e3546db1edc21b5585f5dc4211df64579ed16a9431e6fdc4ae",
     "corpusfm/lifecycle/storage_identity.py": "cf4d5337dee06effb961d7e958e6ce52034beb8e10f6bfdbfe23759bbe859b88",
     "corpusfm/lifecycle/storage_identity_adapter.py": "bd1a57b5f03bf81a0de7eb7fd0517273efc421f69a1c8d0f403444d827f54c58",
-    "corpusfm/lifecycle/storage_identity_ops.py": "477562af06cc46a7c843925107815dbf4edc4b07ff6548859740853a13b64a1e",
+    "corpusfm/lifecycle/storage_identity_ops.py": "5fdcbb303b5f8514617130e4d3c84d1469400ef33140a6febb1cccabeb57d04c",
     "corpusfm/lifecycle/storage_identity_recovery.py": "23db664cce86dfdbff5d31a2649335e74880970874e74e19273a38cf5d31c53a",
     "corpusfm/lifecycle/storage_identity_store.py": "706c2095e0c16c05c87344471101746961b1addde82752b0fc1cec15dbce6c7b",
-    "corpusfm/lifecycle/tree_inspection.py": "1e09950d8b359906f3556d4a579f47ee17fc342fdd9fb36d7daff93b5a9bc55a",
-    "corpusfm/lifecycle/uninstall_exec_posix.py": "9dc85deb169fabf65227fad678273f95ff6abbaf87cd6e52c5b5cffe901769e5",
+    "corpusfm/lifecycle/tree_inspection.py": "fad1fe558d909bc655f17f843566881e211b4a8fe524a0cb96b4fd2804111e30",
+    "corpusfm/lifecycle/uninstall_exec_posix.py": "b50930218ceecd1cc80f1400bc2fe2f50f56c3ca8dc0ba691b28ac55053bc671",
     "corpusfm/lifecycle/uninstall_exec_windows.py": "2b92524fe0e87cf9c3bbf678e8cf06bf8b3d84649a8dec97687b06a224f16c6d",
     "corpusfm/lifecycle/uninstall_inventory.py": "e44854c3968c19073e65a0791aa7304c7c6f5ae57aa25b4030c4b3fc9ca89889",
     "corpusfm/lifecycle/uninstall_pending.py": "d22617685f626b82fc7ddceec89491833c54c71355d0a4c5ea883b38487252c9",
     "corpusfm/lifecycle/uninstall_plan.py": "3dd5ea4ca3ca349fc1c3bae171ec107f8f3ef54be4d7a45c7346596f2cfc250d",
-    "corpusfm/lifecycle/uninstall_resume.py": "e486113d45a4a21e09cc83df3075de582adab2f9c940f6769fc4cbb3707f5ed7",
+    "corpusfm/lifecycle/uninstall_resume.py": "0b9894f2b6e9e9bcf52d2c47cf60877de1f48e574297202dafcb1664604ba5e4",
     "corpusfm/lifecycle/uninstall_runtime.py": "dafa7b2c6a7d6a32b4ed1f0fd27f02ab534a5ba52d49c101231301f04416b140",
     "corpusfm/lifecycle/uninstall_terminal.py": "f85b71cbef57d2a0e8ce39efbe199aa3612c7dc1777c673d4f2a42f06b2f7461",
-    "corpusfm/lifecycle/update_boundary.py": "a7cf4a573fdb1a86e35f6079a99f48fe0e398a82c64855a6d89509005a5b5b67",
+    "corpusfm/lifecycle/update_boundary.py": "019c5d45eae92d1ec327f9758e01dae9d640c3f016b8870d313467f3e292bda5",
     "corpusfm/logging_config.py": "3ef31f0f285b5885f235a8b013f5a2120b32ee2033242c7086d9a5ff0cd76cdc",
     "corpusfm/mcp/__init__.py": "f50a8bd59b3cdee31aaaa8984b5fe75a7f0df1c757c001a84691a46887872131",
     "corpusfm/mcp/__main__.py": "ae126d789c035a402ceba0d3ca14ab4d134ae5a261d94cc63a37274c6d822620",
@@ -442,7 +442,7 @@
     "corpusfm/server/cli/cmd_users.py": "6084330ab76089a17e792c3ec4faddd646b2f5466b27fe329150d5fd41b79d2a",
     "corpusfm/server/cli/main.py": "048817368db9d52fb386302be166353d4fc0f915b9c9221aaa0713d5176e2eac",
     "corpusfm/server/data_access_recipe.py": "b55bee65ea30c1441ba6ccf9cf8f8be083eb6168b75904e374ea5a2fffeab69f",
-    "corpusfm/server/db_helper.py": "920cc138b4b6f2b5b57925b4ccfbbd7c0922ea3ba49bade1b6a757263d244d62",
+    "corpusfm/server/db_helper.py": "5984a6e2f6204e7a6575c6ae0858fa1e76a4bb44475f57e0aacf7a4420ff4c78",
     "corpusfm/server/dry_run.py": "f683830a93d9a6be7cacf8ac66c0b0cd56e92ac30a45ee31d8e8446fae3aa81c",
     "corpusfm/server/enrichment.py": "def3eb0c79b9d3bc55e26819b0db7231cd31e592045859f734696b4e51867928",
     "corpusfm/server/file_discovery.py": "8eb60bd3c430ebf1c8a7119bb51ddf3c0a046e447a431eb36f5cd636d08c7793",
@@ -452,7 +452,7 @@
     "corpusfm/server/fms_client.py": "4b0e2832e48196c7a7d91760f2819646dec0e923f285516ac6a4deecc7a0e695",
     "corpusfm/server/fms_transport.py": "93d0b12b223fb3b4acb95677f823623295e2d65be4c2769374dee1666727b318",
     "corpusfm/server/git_targets.py": "1aa37b7485a3ae577c57adc2ddbf58be741a257747f0ac1add070115deac9353",
-    "corpusfm/server/health.py": "f86448977ab7c9e2224847432d0ac796bb38af1950b2afe65cf781ba415595b4",
+    "corpusfm/server/health.py": "61632d6b33bfd52a40bdaba1826e0729183966017c1440e42e90096a2950b71f",
     "corpusfm/server/history.py": "c5196044e19481af0a830db01f8213eac8447a791579c33bac9b6b701d5b087a",
     "corpusfm/server/index_cleanup.py": "7825c15e825eb0b50d39a1fca969d3c9b558fc1cf93daf55e5f04134bbf9befe",
     "corpusfm/server/index_upgrade.py": "fb9fe33617bfb79b1f736855c33d13ff34ed92d9071a48656e2c96f16317a4d7",
@@ -478,7 +478,7 @@
     "corpusfm/server/monitor/history.py": "4036f4ef24d1057b1c70110a637dc41e6ddc6144da7603c82f322992ea888167",
     "corpusfm/server/monitor/notify.py": "1ef6f359d849f6a59b15db08c061dccf7440751bcf313546ac0fb73c5bfb80f7",
     "corpusfm/server/oidc_secrets.py": "aa3df0891e54fe0e2fc24e138dd8956cd367f75337c07dd2d5d48a0f33198dc2",
-    "corpusfm/server/patch_apply.py": "fb10d6ae55862c2bafee42514b11d9f9fdbb3e9f7a3fdfca0fac6e2e5532e0df",
+    "corpusfm/server/patch_apply.py": "3a5ca9a7750a713779b42329811cbe57e8d10c05225fde2e2f44e11c235cf9cb",
     "corpusfm/server/push_tokens.py": "ce65d3be1164ccf07ea1906efa2d76860e61096600b992691b36c3b0572ac0eb",
     "corpusfm/server/queue_handlers.py": "9237d4da205a159e9a9a04905ec6ad16ab36cb631afd7e5a8b120cb4e833ac42",
     "corpusfm/server/queue_workers.py": "77c4fdbbde0166c63499e595d49128b25dce157cf4edebbd9072d76b482505d2",
@@ -494,7 +494,7 @@
     "corpusfm/server/tags_store.py": "9661f5d2fb03c0c95baf7a73d0cff095dfe092706e9655dced69504ab250c8b7",
     "corpusfm/server/update_notice.py": "05d8dee485465f05ab16520eee1371503cfbce1e71d02ce2d45656a8542e6e4c",
     "corpusfm/server/update_observer.py": "8ffd81af24ab4a071d3fe78f49c673f63bfd9738a9a8d39542b4788c34a8f2be",
-    "corpusfm/server/update_service.py": "6887e3bc33aad653aa612ed65295b591918aeb8c8be6009517db3514da8dc1e0",
+    "corpusfm/server/update_service.py": "17183b8070df21a7f1d01f5d5cf23f7a51fd3f053e3a8eeaa7abec85fe22da12",
     "corpusfm/server/win_db_ops.py": "e45e092dca905e49a9a891938c0c2708b64bb7d480c5290b5d9f8c116c0f70e1",
     "corpusfm/server/work/__init__.py": "d1f27148b679e35e438d0df33d1490248d2af1553729a62857ba4cb5bac5bc2f",
     "corpusfm/server/work/compare.py": "a37de6a12fc46c694eb2ae6d9e7e2470d10dba97f25f40b282374d16ad162434",
@@ -506,8 +506,8 @@
     "corpusfm/storage/artifact_store.py": "72c1a46ac7e236e7f2e7a0d8361a03c22db1718d13a8f10a900a19dc4bbdb37a",
     "corpusfm/storage/backend.py": "a15b0c62b057c1a9f32af140181943e08efcf288769d53dbe045356fff784fe9",
     "corpusfm/storage/db_schema_build.txt": "d0ff5974b6aa52cf562bea5921840c032a860a91a3512f7fe8f768f6bbe005f6",
-    "corpusfm/storage/engine.py": "5faee18487dc36085ea8283006f4fadcfb23faa356b90586d8fce65cb7b3fb1e",
-    "corpusfm/storage/fm_odata.py": "82059e4c8c5137137bc7dfafbe5a93be486201876d0bfbe0dded5436f50cc9e8",
+    "corpusfm/storage/engine.py": "d156b1d46ef6815a4128a507a491e031d2a8c2ebe5f087d5af1b6f9ea96a908b",
+    "corpusfm/storage/fm_odata.py": "e16b6f9f5d41ef78458126ddb3081ea5b14fbf3550bf23e0dc5ab02abaea9f6a",
     "corpusfm/storage/fm_registry.py": "733842e907ea447093183d6ba760f0c674e9d3a70c0780c6ca92d20c7de4bc5e",
     "corpusfm/storage/git_backend.py": "5dac257f110abab25f16560adce473078ea4b889b677b2ff2a3382a4f2413fa0",
     "corpusfm/storage/job_identity_conversion.py": "1b8a17cd73bf08b6ec38ce5e84b0387aea91d6e033a887c8b899f44769b3609e",
@@ -522,13 +522,15 @@
     "corpusfm/tools/gap_analyzer.py": "a21e472ed3c60667b4873b4ec9d9e96cd1cb66c5d0b3ad0564e0a3f7c468ec88",
     "corpusfm/tools/xml_inspector.py": "66b2cf8e2970c74bc56ef6bf8ba50efde97c9825564813287181c4b3e09f87d8",
     "corpusfm/tools/yaml_tryout.py": "ade6d820d2a981785a9104a12f9439690cc45f74653853ca2a7d1b37bea51e6f",
-    "corpusfm/updater.py": "ef2f87026562a99a549f4183a967be5ddfe902feb4a73739a1da10ec0bdbe532",
+    "corpusfm/updater.py": "c6534fbdaf9b6cee5b5e4656b8b2bad0c48a117b193686626ac38b5ddf35bd74",
     "eslint.config.mjs": "4654d2a4a929afdc02e55e28ff0a402959ad9c019de68cc69a2a8018a148602c",
     "index.html": "f12bbbf2f30f19eaf5cd77d6771334e42bafd57c00bc5a0bcf3267c44f158966",
     "installer/SPEC.md": "c0100259bf8f032041439f21d8303048e58f2da5ad0b99ebd1b0bc18ee90bb0a",
     "installer/bootstrap/linux/bootstrap.sh": "e170318989e91936ba49491cf5b51dfbe1434aef7fe0684525621692efc74bea",
+    "installer/bootstrap/macos/bootstrap.sh": "794d88797887d64579eadb8e422f36874bb9fe348d4544b9e8e6959cef6cb690",
     "installer/bootstrap/windows/bootstrap.ps1": "18a47739538604796e2e4b5217a35d2dff854af75d0e38ba7d25ad96552c1344",
     "installer/build-asset-payload.py": "e9bb9f3ae91f90ff609fb5a79d03aa786a8f9a26256127df0a5aad094803abfd",
+    "installer/constraints-server-mac-py313.txt": "80d0d9a275edebaca7a1e904b894847abbde06db52f5937350a3f5cd0351eec1",
     "installer/constraints-server-py313.txt": "07aa2562c55c07bad48cdb1863a4792a536b5e6daf1b8e1c47e61fb102f3177a",
     "installer/constraints-server-win-py313.txt": "7ee1ec8677727d84ce17cd64185ab6157b89448b31c7b0bb70890675e6da02db",
     "installer/linux/_cfm_lib.sh": "315f00c0514cb4cc7ad9832ecee653e8327100ae3d0138832a1e749d1f0486bb",
@@ -542,7 +544,27 @@
     "installer/linux/corpusfm-update.sh": "161bc4c98fa6be8d4d7c17d1aed17181b389ea1d421b8d71202a834e8245ac24",
     "installer/linux/install.sh": "07c3d7a2689495158f5d5d88c2811a1d44726ebff866abbc7dcc1155cea1f73b",
     "installer/linux/uninstall.sh": "757b37dcbb5f15b418597c3f7734108f37f99249426ab4fbec795ca42a0dd022",
-    "installer/package-installer.sh": "fadb8e9f75464562d31f701c8a28949e032a43a4a506b00cd7aff690947e91b5",
+    "installer/macos/CORPUSfm-Setup.command": "4325754021ede162a6e9b23c34b8665149189a6b89c1c616efac4be48bbbb88c",
+    "installer/macos/_cfm_lib.sh": "c3593adc224777466063e11965973715653e6f13700d15879e8597ed565d10c5",
+    "installer/macos/app/CORPUSfm.m": "a21fae5aefae61cb7aec961f0b908bb075923e135a12be4b9bff9abbe31bc1c1",
+    "installer/macos/app/Info.plist": "9785cdf89c3b8b41b81ccdbc6c84834699bc85b00d8e23b7efc465d76ad724c1",
+    "installer/macos/app/build-app.sh": "89c7c9c69b84dd60c0727094945ddc4da4ce5de70435725b4ee684ab133dd733",
+    "installer/macos/app/launcher.m": "4b97c3d176b3639eafc46192a4fbfd6d0c9c2041c7d8946b28d6c0885385dd4e",
+    "installer/macos/build-runtime-payloads.sh": "c64195c7631dfa7a06e9042c560d809541d5a89878e8ebb02da63c3885856032",
+    "installer/macos/cfm-db-helper.sh": "ea0f975a408459673e46c064799eb1e75aec84f63a0c73da568a2a1c31b49fc9",
+    "installer/macos/cfm-proxy-exec.sh": "c34a5faaf8737fd1ab3a33a514a80cb812d9244cd525a79110af1a038b93d1d1",
+    "installer/macos/cfm-tmpfiles": "4139177a4cf380e567c6baefc0ceb47aa68951313698ece834ddb242f7058db0",
+    "installer/macos/cfm-verify-bootstrap-handoff.sh": "36a60612757ded962a327e7781317d93b929dba4d7a36e9cadafa3ec7f1e34b9",
+    "installer/macos/cfm-verify-installer-bundle.sh": "24100e50974c31239f06bc1ed2d0cf595323f11cd8bc26f3768378ba56ce9f0b",
+    "installer/macos/corpusfm-proxy.sh": "16b765b9594a46ab0e1709f875386875eb4e1803cbd6ad46648f9e3408f21018",
+    "installer/macos/corpusfm-recovery.sh": "94d0a9a42e1ace3165be1eee73913d127583a7241329f1d7cbe734fca6b30971",
+    "installer/macos/corpusfm-update.sh": "3a16f14b533324a111b435fd2362b8ccdf4bb1778cd5569d8f4180e55bdb4f59",
+    "installer/macos/install.sh": "91860eb888dccedde68441f6ad4a6095597da9645535be2f9c21d4352959a91f",
+    "installer/macos/python-entitlements.plist": "da68b708e3fc30709e82683a8d1cb794ae6666778ed7257decb98ece88ee3ead",
+    "installer/macos/runtime-payloads.json": "84a457bccf5ce66ad08b3a420181d7223ba306d3a5a5060020f52d8ce7dc7797",
+    "installer/macos/uninstall.sh": "d13613d6688aae15cce260e572b29efc00f8c520bf1564a0500b1b7af9a52874",
+    "installer/macos_signing.py": "b80483c95ac496d4d32feb648c65ff39bed3b867154a99067199a47a6659c9de",
+    "installer/package-installer.sh": "6f21359742034c6fb5e231b068d3f0c880d88fb24cd6f895959f29be97f1272f",
     "installer/requirements-server.txt": "acc849b03cb8e629ed6666787df589270bf0eee9f0fbdd52620110c1f3407e3a",
     "installer/windows/_cfm_lib.ps1": "a34e55033968d8a05c91692aa26baeb2b01180bcbb1515562389dceda870ead9",
     "installer/windows/cfm-proxy-exec.ps1": "e7e84f7e45cdc29725bdf881284e632d19c23914d2c511b9d9deb8b9e5dbfee9",
@@ -565,7 +587,7 @@
     "public/screenshots/artifacts.png": "bcc9e7b2a05971108e3f6aca1cc1d389dccd769eda72cbd50f2911703a66ea93",
     "public/screenshots/diff.png": "8cd8b63850650eac2e63867db53d63216a06bd24210863e7745c911709c221d6",
     "public/screenshots/explorer.png": "7bc18c39f10d81748c0679a7169a4679e60d6a423abb0f2df5e6f55014f1d679",
-    "release-build.txt": "13d4fea7d1f4c22cb69162a94c32ed0c0a8ad3d5c40112e32e6e4ca9103f54df",
+    "release-build.txt": "6eb738a5709df968bbcc3b6d516b1bad65ba0d3c600400768449e0775b7049d4",
     "requirements.txt": "6d8ed7ae90e656fdaed063028156a968c201c27697d2cf0729d44469fcc63165",
     "scripts/_release_gate_live.py": "b3f67885c60997915b5ef461540c861eaad38c3d54e335fa815199c90b596d07",
     "scripts/generate-docs.mjs": "96f9fa72384472095a217ee27967ce7b9c50623c2c118c6498e3e12559955971",
@@ -663,8 +685,8 @@
     "tests/test_uninstall_launchers.py": "ecc609ee647e57f18a12e77b902d9126c53d226dc03d388b5600ca33eb3f0bb4",
     "tests/test_uninstall_one_frame_one_run.py": "00444034051df75f3f04142df4c1480d46b683805dc10bc5cd458caf6f545392",
     "tests/test_uninstall_stage_fence.py": "24f4fd164411a112666bf8a2aa3b4e57dc413a03e821b909d023026100584cfa",
-    "tests/test_update_service.py": "9563d94cff9dd9c87d96cbbd900eb2d61e1334e0e91da1fb450571bcc967a072",
-    "tests/test_updater.py": "8828df4baa533a22d759eece870316758f247712b778a73ce835726ec77ef83c",
+    "tests/test_update_service.py": "860f9be73f768855a8cf993e49e2ee8cec0d7c380c0296b87b71181894949d65",
+    "tests/test_updater.py": "ead185721641b63d468197c96782e2da9f894faa6ace6a771a7a2ac6e33a47e3",
     "tests/test_updater_sudoers_overwrite_own_1433.py": "9cf8017694c680feb5f866de9195e1d077233dcffc1360f46929ae8b7c305663",
     "tests/test_updater_sudoers_ownership_1433.py": "e14eb949b0cd90cbfa45da79553b61cbb1e23bce912dd3796417375ff6a1e0e1",
     "tests/test_updater_task_action_binding.py": "af23e7a2f57d780279fb785cda0e7e32aa720f37b6b010d864585309336fcad4",
@@ -2801,6 +2823,10 @@
       "class": "generated",
       "owner": "public-profile:public:installer-patch"
     },
+    "installer/bootstrap/macos/bootstrap.sh": {
+      "class": "generated",
+      "owner": "public-profile:public:installer-patch"
+    },
     "installer/bootstrap/windows/bootstrap.ps1": {
       "class": "generated",
       "owner": "public-profile:public:installer-patch"
@@ -2808,6 +2834,10 @@
     "installer/build-asset-payload.py": {
       "class": "exact-copy",
       "owner": "installer:installer/build-asset-payload.py"
+    },
+    "installer/constraints-server-mac-py313.txt": {
+      "class": "exact-copy",
+      "owner": "installer:installer/constraints-server-mac-py313.txt"
     },
     "installer/constraints-server-py313.txt": {
       "class": "exact-copy",
@@ -2860,6 +2890,86 @@
     "installer/linux/uninstall.sh": {
       "class": "exact-copy",
       "owner": "installer:installer/linux/uninstall.sh"
+    },
+    "installer/macos/CORPUSfm-Setup.command": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/CORPUSfm-Setup.command"
+    },
+    "installer/macos/_cfm_lib.sh": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/_cfm_lib.sh"
+    },
+    "installer/macos/app/CORPUSfm.m": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/app/CORPUSfm.m"
+    },
+    "installer/macos/app/Info.plist": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/app/Info.plist"
+    },
+    "installer/macos/app/build-app.sh": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/app/build-app.sh"
+    },
+    "installer/macos/app/launcher.m": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/app/launcher.m"
+    },
+    "installer/macos/build-runtime-payloads.sh": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/build-runtime-payloads.sh"
+    },
+    "installer/macos/cfm-db-helper.sh": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/cfm-db-helper.sh"
+    },
+    "installer/macos/cfm-proxy-exec.sh": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/cfm-proxy-exec.sh"
+    },
+    "installer/macos/cfm-tmpfiles": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/cfm-tmpfiles"
+    },
+    "installer/macos/cfm-verify-bootstrap-handoff.sh": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/cfm-verify-bootstrap-handoff.sh"
+    },
+    "installer/macos/cfm-verify-installer-bundle.sh": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/cfm-verify-installer-bundle.sh"
+    },
+    "installer/macos/corpusfm-proxy.sh": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/corpusfm-proxy.sh"
+    },
+    "installer/macos/corpusfm-recovery.sh": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/corpusfm-recovery.sh"
+    },
+    "installer/macos/corpusfm-update.sh": {
+      "class": "generated",
+      "owner": "public-profile:public:installer-patch"
+    },
+    "installer/macos/install.sh": {
+      "class": "generated",
+      "owner": "public-profile:public:installer-patch"
+    },
+    "installer/macos/python-entitlements.plist": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/python-entitlements.plist"
+    },
+    "installer/macos/runtime-payloads.json": {
+      "class": "generated",
+      "owner": "public-profile:public:installer-patch"
+    },
+    "installer/macos/uninstall.sh": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos/uninstall.sh"
+    },
+    "installer/macos_signing.py": {
+      "class": "exact-copy",
+      "owner": "installer:installer/macos_signing.py"
     },
     "installer/package-installer.sh": {
       "class": "generated",
@@ -3445,8 +3555,8 @@
   "projection": {
     "asset_authority": "application:assets (regular tracked blobs of the application commit)",
     "contract_version": 3,
-    "installer_patch_authored_against": "c604090e634bf5b0d0d5a840bf7f1f8fefd90b99",
-    "installer_patch_sha256": "8ff283dae3ade98fe0d07f673fa919cb37b7ac36b5a3c7b9a270836e34ad7257",
+    "installer_patch_authored_against": "c445a2397fd016cbd391f0966ed370c3517c177d",
+    "installer_patch_sha256": "affbb509c6513adfb3d36c042c5d9a243d28f851686e728924bf1fba203c8b30",
     "path_policy": {
       "explicit_exclusions": [
         "**/__pycache__/**",
@@ -3454,7 +3564,7 @@
         "corpusfm/app/web/docs/changelog.md",
         "installer/bridge-exercise/**",
         "symlinks",
-        "private platform tracks",
+        "private macOS controls",
         "assets/db/CORPUSfm_DB.xml",
         "assets/addon/CORPUSfm_ADDON.xml",
         "assets/addon/CORPUSfm_ADDON.fmp12"
@@ -3476,13 +3586,13 @@
       "unselected_source_paths": "excluded"
     },
     "profile": "public",
-    "profile_sha256": "692c26e5c1eddc600180cccea027962fa2308763740b4b1a8e5181958d7963fe",
+    "profile_sha256": "cb1ee68e03c7f88246d793492b0af7ba41bdf5c5cb978031a66fecf2be85a4b0",
     "profile_version": 1
   },
-  "release_build": 3520,
+  "release_build": 3564,
   "schema_version": 2,
   "source_commits": {
-    "application": "b2dc4a505d96ce5efffa0fafb213aec03a302ae1",
-    "installer": "5114fc22c5c2dd1b5f05ed357b0b964d9109e214"
+    "application": "efa103cd2bfda72cd8fdce273086f30235d00b9d",
+    "installer": "c445a2397fd016cbd391f0966ed370c3517c177d"
   }
 }

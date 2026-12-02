@@ -970,8 +970,16 @@ def updater_substitutions() -> dict:
     helper = helper_path(install_dir)
     publisher = publisher_path(install_dir)
     library = library_path(install_dir)
+    from . import layout as _host
+
     if authority.flavour == "windows":
         git = _windows_git_path(install_dir)
+    elif _host.host_is_macos():
+        git = install_dir.joinpath(*tree_inspection.MACOS_GIT_RELATIVE)
+        if not git.is_file():
+            raise UpdaterAuthorityUnresolved(
+                f"this installation records no git at {git}; the elevated updater will not be "
+                "rendered with the developer-tools stub or a git resolved through PATH")
     else:
         try:
             git = tree_inspection.git_executable()

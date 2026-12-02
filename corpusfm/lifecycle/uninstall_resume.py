@@ -136,6 +136,8 @@ REFUSAL_REASONS: tuple = (
 #: The platform's own FileMaker Server service. FIXED, never from a caller and never from the
 #: manifest: it is the platform's name for FileMaker Server, not a fact about this installation.
 POSIX_FMS_UNIT = "fmshelper.service"
+#: macOS: FileMaker Server's own LaunchDaemon (observed on FMS 26.0.3 / macOS 26, packet 1464).
+MACOS_FMS_LABEL = "com.filemaker.fms"
 WINDOWS_FMS_SERVICE = "FileMaker Server"
 
 #: systemd and `sc` words that mean *this service is running*.
@@ -176,7 +178,12 @@ def _fms_presence_from_recorded_root(recorded, *, flavour: str, runner=None) -> 
     if root_state not in (FMS_ROOT_ABSENT, FMS_ROOT_PRESENT):
         return None, f"the recorded FileMaker Server root is not observable: {root_detail}"
 
-    if flavour == POSIX:
+    from . import layout as _host
+
+    if flavour == POSIX and _host.host_is_macos():
+        registered, running, probe = sc.launchd_service_run_state(MACOS_FMS_LABEL, runner=runner)
+        unit = MACOS_FMS_LABEL
+    elif flavour == POSIX:
         registered, running, probe = sc.posix_service_run_state(POSIX_FMS_UNIT, runner=runner)
         unit = POSIX_FMS_UNIT
     else:
@@ -606,9 +613,20 @@ def preview(layout, *, collaborators: Collaborators, installation_id: str,
                 f"the request names installation {installation_id} and the pending record at "
                 f"{pending.pending_path(layout)} belongs to {existing.installation_id}")
         operations = tuple(existing.remaining)
-        return _preview_payload(
+        payload = _preview_payload(
             mode="resume", installation_id=existing.installation_id, operations=operations,
             fms_state="recorded_at_start", retained=(), force=force)
+        # A resume that needs the FMS administrator must still say WHERE its fmsadmin is: the
+        # launchers validate the credential against it before resuming. The resume plan used to
+        # omit `locations`, so a silent `--credential-stdin` resume always stopped at
+        # "The recorded fmsadmin executable is unavailable at ." (packet 1464, VM-TAHOE-FMS26).
+        # Only RECORDED roots are used: the agreeing manifest while it exists, then the pending
+        # record's own copy.
+        root = _recorded_fms_root(layout, existing)
+        if root:
+            payload["locations"] = {"fms_root": root,
+                                    "fmsadmin": _fmsadmin_path(layout, root)}
+        return payload
 
     facts, manifest = observe(layout, collaborators=collaborators, force=force,
                               expected_installation_id=installation_id)
@@ -633,20 +651,35 @@ def preview(layout, *, collaborators: Collaborators, installation_id: str,
     payload = _preview_payload(
         mode="start", installation_id=manifest.installation_id, operations=operations,
         fms_state=facts["fms"], retained=retained, force=force)
-    if _flavour_of(layout) == POSIX:
-        import posixpath
-        fmsadmin_path = posixpath.join(manifest.paths.fms_root, "Database Server", "bin",
-                                       "fmsadmin")
-    else:
-        import ntpath
-        fmsadmin_path = ntpath.join(manifest.paths.fms_root, "fmsadmin.exe")
     payload["locations"] = {
         "fms_root": manifest.paths.fms_root,
-        "fmsadmin": fmsadmin_path,
+        "fmsadmin": _fmsadmin_path(layout, manifest.paths.fms_root),
         "install_dir": manifest.paths.install_dir,
         "patch_hosting_dir": manifest.paths.patch_hosting_dir,
     }
     return payload
+
+
+def _fmsadmin_path(layout, fms_root: str) -> str:
+    if _flavour_of(layout) == POSIX:
+        import posixpath
+        return posixpath.join(fms_root, "Database Server", "bin", "fmsadmin")
+    import ntpath
+    return ntpath.join(fms_root, "fmsadmin.exe")
+
+
+def _recorded_fms_root(layout, record) -> str | None:
+    """The FMS root this installation RECORDED: from the agreeing manifest while it exists, else from
+    the pending record's own copy (a StorageOperation carries it). Never discovered."""
+    _locator, _state, manifest = inv.observe_locator_and_manifest(
+        layout, expected_installation_id=record.installation_id)
+    if manifest is not None and manifest.paths.fms_root:
+        return manifest.paths.fms_root
+    for operation in record.remaining:
+        root = getattr(operation, "fms_root", None)
+        if root:
+            return root
+    return None
 
 
 def _preview_payload(*, mode: str, installation_id: str, operations: tuple,
@@ -1103,8 +1136,15 @@ def _require_attempt_identity(record, installation_id) -> None:
                             f"{record.installation_id}")
 
 
+def _mark_change(progress) -> None:
+    """Record that `finish_attempt` is about to change the machine, so a later refusal in the same
+    invocation is not reported as `failed_before_change` (packet 1464)."""
+    if progress is not None:
+        progress.checkpoints += 1
+
+
 def finish_attempt(layout, *, installation_id: str, os_layout=None, windows_authority=None,
-                   posix_service_uid=None, retire=None) -> Report:
+                   posix_service_uid=None, retire=None, progress: "Progress | None" = None) -> Report:
     """§6.6 steps 3b, 3c, 4 and 5, OUTSIDE the lifecycle lock.
 
     Retirement runs once per `terminal_pending` and advances to `terminal_done`; after that it is
@@ -1123,6 +1163,7 @@ def finish_attempt(layout, *, installation_id: str, os_layout=None, windows_auth
         osl = os_layout if os_layout is not None else os_layout_for_lifecycle(layout)
         plan = ia.terminal_plan(state.record, osl)
         cleaner = retire if retire is not None else retire_attempt
+        _mark_change(progress)
         retired = cleaner(layout, osl, plan=plan, windows_authority=windows_authority,
                           posix_service_uid=posix_service_uid)
         observations.extend(f"retired {root}" for root in retired)
@@ -1134,6 +1175,7 @@ def finish_attempt(layout, *, installation_id: str, os_layout=None, windows_auth
         state = _classify_attempt(layout, protection)
     if state.kind == ia.STATE_TERMINAL_DONE:
         _require_attempt_identity(state.record, installation_id)
+        _mark_change(progress)
         ia.unlink_protected(paths, paths.record, protection)
         state = _classify_attempt(layout, protection)
     if state.kind == ia.STATE_BOOKKEEPING:
@@ -1141,6 +1183,7 @@ def finish_attempt(layout, *, installation_id: str, os_layout=None, windows_auth
         if journal_record.installation_id != str(installation_id).lower():
             raise ResumeRefused(ia.REFUSE_BINDING_MISMATCH,
                                 "the leftover discard journal belongs to another installation")
+        _mark_change(progress)
         ia.unlink_protected(paths, paths.pending, protection)
         ia.unlink_protected(paths, paths.journal, protection)
         ia.remove_empty_container(paths, protection)

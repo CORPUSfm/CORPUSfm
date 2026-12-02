@@ -21,7 +21,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .errors import RecordInvalid
-from .layout import POSIX, WINDOWS, LifecycleLayout, posix_layout, windows_layout
+from .layout import (MACOS_ROOT, POSIX, WINDOWS, LifecycleLayout, host_is_macos, posix_layout,
+                     windows_layout)
 
 # The InstallDir subtrees (parent D3). Administrator-owned, not runtime-writable.
 INSTALL_SUBTREES: tuple[str, ...] = ("app", "runtime", "bin", "installer", "manifest")
@@ -55,7 +56,8 @@ class OsLayout:
         return (self.config_dir, self.state_dir, self.secrets_dir, self.log_dir, self.run_dir)
 
 
-def posix_os_layout(root: Path | str = Path("/")) -> OsLayout:
+def posix_os_layout(root: Path | str = Path("/"), *, macos: bool = False) -> OsLayout:
+    """The POSIX locations. ``macos`` moves only the run directory (`layout.MACOS_ROOT`)."""
     base = Path(root)
     return OsLayout(
         flavour=POSIX,
@@ -63,8 +65,13 @@ def posix_os_layout(root: Path | str = Path("/")) -> OsLayout:
         state_dir=base / "var" / "lib" / "corpusfm" / "state",
         secrets_dir=base / "var" / "lib" / "corpusfm" / "secrets",
         log_dir=base / "var" / "log" / "corpusfm",
-        run_dir=base / "run" / "corpusfm",
+        run_dir=(base / "var" / "run" / "corpusfm") if macos else (base / "run" / "corpusfm"),
     )
+
+
+def macos_os_layout() -> OsLayout:
+    """The macOS locations: the POSIX set recorded canonically under `/private`."""
+    return posix_os_layout(MACOS_ROOT, macos=True)
 
 
 def windows_os_layout(program_data: Path | str = Path(r"C:\ProgramData")) -> OsLayout:
@@ -83,6 +90,8 @@ def platform_os_layout() -> OsLayout:
     """The real layout for this machine. Reads no configuration and accepts no override."""
     if os.name == "nt":  # pragma: no cover - platform-specific
         return windows_os_layout()
+    if host_is_macos():
+        return macos_os_layout()
     return posix_os_layout()
 
 
@@ -118,12 +127,20 @@ def assert_agrees_with_lifecycle_layout(
             )
 
 
-def paired_layouts(*, flavour: str, root: Path | str | None = None
+def paired_layouts(*, flavour: str, root: Path | str | None = None, macos: bool | None = None
                    ) -> tuple[OsLayout, LifecycleLayout]:
-    """Both layouts for one flavour, already proven to agree. The pair a caller should want."""
+    """Both layouts for one flavour, already proven to agree. The pair a caller should want.
+
+    With no ``root`` the POSIX pair is this host's: the macOS shape on a macOS host. An explicit
+    ``root`` is a test shape and is Linux-shaped unless ``macos`` says otherwise.
+    """
     if flavour == POSIX:
-        os_l = posix_os_layout(Path("/") if root is None else root)
-        life = posix_layout(Path("/") if root is None else root)
+        if macos is None:
+            macos = root is None and host_is_macos()
+        if root is None:
+            root = MACOS_ROOT if macos else Path("/")
+        os_l = posix_os_layout(root, macos=macos)
+        life = posix_layout(root, macos=macos)
     elif flavour == WINDOWS:
         base = Path(r"C:\ProgramData") if root is None else root
         os_l = windows_os_layout(base)
@@ -140,6 +157,11 @@ def os_layout_for_lifecycle(lifecycle: LifecycleLayout) -> OsLayout:
         if lifecycle.locator_dir is None:
             raise RecordInvalid("a POSIX lifecycle layout has no locator directory")
         root = lifecycle.locator_dir.parent.parent
+        macos = lifecycle.lock_file.parent == Path(root) / "var" / "run" / "corpusfm"
+        os_l, paired = paired_layouts(flavour=POSIX, root=root, macos=macos)
+        if paired != lifecycle:
+            raise RecordInvalid("the lifecycle layout is not the canonical paired machine layout")
+        return os_l
     elif lifecycle.kind == WINDOWS:
         # <ProgramData>/CORPUSfm/run/lifecycle.lock
         root = lifecycle.lock_file.parent.parent.parent

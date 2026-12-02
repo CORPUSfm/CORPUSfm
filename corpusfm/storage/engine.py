@@ -434,12 +434,11 @@ class FMEngine:
         # which deletes only the _blobs entry). A DELETE here silently destroyed records — e.g.
         # clearing a Job's credential deleted the whole Job.
         cfield = reg.container_field(logical, field)
-        self._b._session.patch(
-            self._b._url(f"{self._b._phys(logical)}('{key}')/{cfield}"),
-            data=b"",
-            headers={"Content-Type": "application/octet-stream",
-                     "Content-Disposition": 'attachment; filename="empty.bin"'},
-        ).raise_for_status()
+        from corpusfm.storage.fm_odata import patch_container
+
+        patch_container(self._b._session,
+                        self._b._url(f"{self._b._phys(logical)}('{key}')/{cfield}"),
+                        b"", filename="empty.bin").raise_for_status()
 
     def blob_exists(self, logical: str, key: str, field: str) -> Optional[bool]:
         """Cheap non-empty check WITHOUT downloading the blob: a streamed GET reads exactly one

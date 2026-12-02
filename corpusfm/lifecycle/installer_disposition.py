@@ -47,7 +47,7 @@ _REQUEST_KEYS = frozenset({
     "schema_version", "phase", "provider", "exit_code", "installation_id",
     "expected_generation", "mode", "install_dir", "platform", "provider_result", "journal",
 })
-_OPTIONAL_REQUEST_KEYS = frozenset({"recovery_python", "recovery_source"})
+_OPTIONAL_REQUEST_KEYS = frozenset({"recovery_python", "recovery_source", "storage_operation"})
 
 
 class DispositionRefused(ValueError):
@@ -139,10 +139,15 @@ def _posix_recovery(provider: str, operation_id: str, installation_id: str,
         )
     payload = json.dumps(request, separators=(",", ":"), sort_keys=True)
     verb = " ".join(shlex.quote(part) for part in argv[:-1])
+    # The scratch parent is the platform's run root: `/run` on Linux, `/private/var/run` on macOS,
+    # where `/run` cannot exist (packet 1464). Derived from the same layout the lifecycle lock uses.
+    from .os_layout import platform_os_layout
+
+    scratch = f"{platform_os_layout().run_dir.parent}/corpusfm-installer-recovery.XXXXXX"
     return (
         "sudo sh -ceu "
         + shlex.quote(
-            "d=$(mktemp -d /run/corpusfm-installer-recovery.XXXXXX); "
+            f"d=$(mktemp -d {scratch}); "
             "trap 'rm -rf \"$d\"' EXIT; umask 077; "
             "printf %s \"$1\" >\"$d/request.json\"; "
             "rc=0; "
@@ -235,6 +240,17 @@ def _recover(*, provider: str, operation_id: str | None, installation_id: str,
     )
 
 
+def _storage_operation(value: object) -> tuple[str, str] | None:
+    """`(operation_id, installation_id)` of the storage operation record, or None when absent."""
+    if value is None:
+        return None
+    if not isinstance(value, Mapping) or set(value) != {"operation_id", "installation_id"}:
+        raise DispositionRefused("storage_operation must name exactly operation_id and installation_id")
+    op, inst = _canonical_id(value.get("operation_id")), _canonical_id(value.get("installation_id"))
+    # A record whose identifiers are not canonical names no journal entry; it attributes nothing.
+    return (op, inst) if op is not None and inst is not None else None
+
+
 def _preflight(request: Mapping[str, Any], journal: Mapping[str, Any] | None) -> dict[str, Any]:
     if journal is None:
         return _answer(CONTINUE, reason="no lifecycle journal is present")
@@ -245,6 +261,23 @@ def _preflight(request: Mapping[str, Any], journal: Mapping[str, Any] | None) ->
     recovery_python, recovery_source = _runtime_override(request, str(request["platform"]))
     if not installation_id:
         raise DispositionRefused("the lifecycle journal has no canonical installation_id")
+    # STORAGE'S OWN RECORD NAMES THE ENTRY (packet 1464). The storage operation record is the
+    # authority on whose operation it is, and it lives in the protected secrets directory, which
+    # only the installer can read; the installer supplies its identifiers here. When it names this
+    # exact entry, the entry is storage's whatever its subsystem says, and storage `abort` is the
+    # recovery: it retires the record and then the resolved entry, in that order. Retiring the
+    # entry alone would leave a mid-flight record with no journal, which no storage verb may touch.
+    storage_op = _storage_operation(request.get("storage_operation"))
+    if storage_op is not None and operation_id is not None \
+            and storage_op == (operation_id, installation_id) \
+            and provider in (None, "storage"):
+        return _recover(
+            provider="storage", operation_id=operation_id, installation_id=installation_id,
+            install_dir=str(request["install_dir"]), platform=str(request["platform"]),
+            reason=(f"lifecycle operation {operation_id} belongs to an unfinished storage operation "
+                    "record and is recovered by storage abort first"),
+            recovery_python=recovery_python, recovery_source=recovery_source,
+        )
     if state in {"open", "checkpointed", "needs_recovery"}:
         if provider is None:
             raise DispositionRefused("the unresolved lifecycle journal does not identify its provider")

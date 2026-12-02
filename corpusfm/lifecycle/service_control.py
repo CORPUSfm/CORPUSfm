@@ -322,6 +322,161 @@ def posix_stop_and_disable(unit_name: str, *, runner=None) -> ControlResult:
                                 "unreadable is not success")
 
 
+# ── POSIX: launchd (macOS, packet 1464) ──────────────────────────────────────
+#
+# The same contract as the systemd primitives above — fixed absolute executable, argv only, and an
+# OBSERVATION after every action with present / absent / unreadable kept apart. launchd's unit is a
+# LABEL in the `system` domain; its definition is a plist under /Library/LaunchDaemons. Which manager
+# a recorded unit belongs to is decided by its RECORDED definition path (`is_launchd_definition`),
+# never by the host, so a record is always handled by the manager that created it.
+
+LAUNCHCTL = "/bin/launchctl"
+
+#: `launchctl print` exits 113 for "Could not find service". That positive answer is absence.
+_LAUNCHD_NOT_FOUND = 113
+
+
+def is_launchd_definition(definition_path) -> bool:
+    return str(definition_path or "").endswith(".plist")
+
+
+def launchd_unit_state(label: str, *, runner=None) -> tuple:
+    """`(observed, CommandRun)` for one exact label in the system domain."""
+    _plain_name(label, what="launchd label")
+    run = _run_argv([LAUNCHCTL, "print", f"system/{label}"], runner=runner)
+    if run.returncode == 0:
+        return PRESENT, run
+    combined = f"{run.stdout}\n{run.stderr}".lower()
+    if run.returncode == _LAUNCHD_NOT_FOUND or "could not find service" in combined:
+        return ABSENT, run
+    return UNREADABLE, run
+
+
+def launchd_service_run_state(label: str, *, runner=None) -> tuple:
+    """`(observed, running_state, CommandRun)`. `running_state` is `ACTIVE` while a process runs."""
+    observed, run = launchd_unit_state(label, runner=runner)
+    if observed != PRESENT:
+        return observed, None, run
+    for line in run.stdout.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("state = "):
+            word = stripped.split("=", 1)[1].strip().lower()
+            return observed, ("ACTIVE" if word == "running" else word.upper().replace(" ", "_")), run
+    return observed, None, run
+
+
+def launchd_stop_and_disable(label: str, *, runner=None) -> ControlResult:
+    """Disable the label persistently, then boot it out, then ask launchd what is there.
+
+    `disable` is the half that survives a reboot (systemd's `disable`); `bootout` stops and unloads.
+    After a successful bootout launchd positively answers ABSENT while the plist is still on disk —
+    so `completed` here means *stopped and unloaded*, and the definition removal that follows remains
+    the executor's own act, exactly as with systemd.
+    """
+    _plain_name(label, what="launchd label")
+    runs = []
+    observed, probe = launchd_unit_state(label, runner=runner)
+    runs.append(probe)
+    if observed == UNREADABLE:
+        return ControlResult(action="stop_disable", unit=label, state=FAILED_UNKNOWN,
+                             observed=UNREADABLE, runs=tuple(runs),
+                             detail="launchd could not be read before acting; nothing was attempted")
+    run = _run_argv([LAUNCHCTL, "disable", f"system/{label}"], runner=runner)
+    runs.append(run)
+    if run.returncode != 0:
+        return ControlResult(action="stop_disable", unit=label, state=FAILED_UNKNOWN,
+                             observed=observed, runs=tuple(runs),
+                             detail=f"launchctl disable exited {run.returncode}")
+    if observed == ABSENT:
+        return ControlResult(action="stop_disable", unit=label, state=ALREADY_ABSENT,
+                             observed=ABSENT, runs=tuple(runs),
+                             detail="launchd has no such loaded job; it is now disabled")
+    run = _run_argv([LAUNCHCTL, "bootout", f"system/{label}"], runner=runner, timeout=180)
+    runs.append(run)
+    observed, probe = launchd_unit_state(label, runner=runner)
+    runs.append(probe)
+    if observed == PRESENT and run.returncode == 0:
+        # A successful bootout can return while the job is still shutting down (packet 1464,
+        # measured on VM-TAHOE-FMS26: exit 0, `print` still finds the web job, a rerun moments
+        # later finds it gone). Wait for launchd to stop answering, boundedly, before judging.
+        observed, probe = _await_launchd_absent(label, runner=runner)
+        runs.append(probe)
+    if observed == ABSENT:
+        return ControlResult(action="stop_disable", unit=label, state=COMPLETED, observed=ABSENT,
+                             runs=tuple(runs),
+                             detail="disabled and booted out; launchd no longer has the job loaded")
+    if observed == PRESENT:
+        return ControlResult(action="stop_disable", unit=label, state=FAILED_UNKNOWN,
+                             observed=PRESENT, runs=tuple(runs),
+                             detail=f"launchctl bootout exited {run.returncode} and the job is still "
+                                    f"loaded after {LAUNCHD_BOOTOUT_SETTLE_SECONDS}s; no "
+                                    "definition may be removed on this outcome")
+    return ControlResult(action="stop_disable", unit=label, state=FAILED_UNKNOWN,
+                         observed=UNREADABLE, runs=tuple(runs),
+                         detail="launchd could not be read after bootout; unreadable is not success")
+
+
+#: How long a job that `bootout` accepted may take to leave launchd before that is a failure.
+LAUNCHD_BOOTOUT_SETTLE_SECONDS = 60
+_LAUNCHD_POLL_SECONDS = 0.5
+
+
+def _await_launchd_absent(label: str, *, runner=None, sleep=None, clock=None) -> tuple:
+    """Poll `launchctl print` until the job is ABSENT or the bound passes; the last answer wins."""
+    import time
+
+    sleep = sleep or time.sleep
+    clock = clock or time.monotonic
+    deadline = clock() + LAUNCHD_BOOTOUT_SETTLE_SECONDS
+    observed, probe = launchd_unit_state(label, runner=runner)
+    while observed == PRESENT and clock() < deadline:
+        sleep(_LAUNCHD_POLL_SECONDS)
+        observed, probe = launchd_unit_state(label, runner=runner)
+    return observed, probe
+
+
+def launchd_reload_and_observe(label: str, *, runner=None) -> ControlResult:
+    """After the plist is removed, confirm launchd does not have the job. launchd has no reload."""
+    _plain_name(label, what="launchd label")
+    observed, probe = launchd_unit_state(label, runner=runner)
+    if observed == ABSENT:
+        return ControlResult(action="reload_observe", unit=label, state=COMPLETED, observed=ABSENT,
+                             runs=(probe,), detail="launchd does not have the job loaded")
+    if observed == PRESENT:
+        return ControlResult(action="reload_observe", unit=label, state=FAILED_UNKNOWN,
+                             observed=PRESENT, runs=(probe,),
+                             detail="the definition was reported removed and launchd still has the "
+                                    "job loaded")
+    return ControlResult(action="reload_observe", unit=label, state=FAILED_UNKNOWN,
+                         observed=UNREADABLE, runs=(probe,),
+                         detail="launchd could not be read; unreadable is not absence")
+
+
+# ── manager-neutral entry points, keyed by the RECORDED definition ───────────────
+
+def managed_unit(name: str, definition_path) -> str:
+    """The unit as its manager names it: a launchd label, or `<name>.service` for systemd."""
+    return name if is_launchd_definition(definition_path) else f"{name}.service"
+
+
+def managed_unit_state(name: str, definition_path, *, runner=None) -> tuple:
+    if is_launchd_definition(definition_path):
+        return launchd_unit_state(name, runner=runner)
+    return posix_unit_state(f"{name}.service", runner=runner)
+
+
+def managed_stop_and_disable(name: str, definition_path, *, runner=None) -> ControlResult:
+    if is_launchd_definition(definition_path):
+        return launchd_stop_and_disable(name, runner=runner)
+    return posix_stop_and_disable(f"{name}.service", runner=runner)
+
+
+def managed_reload_and_observe(name: str, definition_path, *, runner=None) -> ControlResult:
+    if is_launchd_definition(definition_path):
+        return launchd_reload_and_observe(name, runner=runner)
+    return posix_reload_and_observe(f"{name}.service", runner=runner)
+
+
 # ── Windows: services and scheduled tasks ─────────────────────────────────────
 
 import os as _os  # noqa: E402  (kept local to the Windows section it serves)

@@ -55,9 +55,12 @@ _fms_cache: dict = {"t": 0.0, "val": None}
 
 def _deployed_commit() -> str:
     try:
+        from corpusfm.buildstamp import installed_git
+
+        repo = Path(__file__).resolve().parents[2]
         r = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=Path(__file__).resolve().parents[2],
+            [installed_git(repo), "rev-parse", "--short", "HEAD"],
+            cwd=repo,
             capture_output=True, text=True, timeout=2,
         )
         if r.returncode == 0:
@@ -109,12 +112,34 @@ def _do_fms_version() -> str:
             f"https://{host}/fmi/admin/api/v2/productInfo",
             timeout=4, verify=verify,
         )
-        if r.status_code != 200:
+        if r.status_code == 200:
+            info = (r.json() or {}).get("response", {}).get("productInfo", {})
+            ver = str(info.get("version", "")).strip()
+            build = str(info.get("buildDate", "")).strip()
+            if ver:
+                return f"{ver} ({build})" if build else ver
+    except Exception:  # noqa: BLE001
+        pass
+    return _fms_version_via_pki(verify)
+
+
+def _fms_version_via_pki(verify: bool) -> str:
+    """FileMaker Server 2024 has no unauthenticated productInfo (it answers 1700, measured on
+    21.1.8, packet 1464), so the version comes from the installation's own Admin API identity:
+    one PKI session, `GET /server/metadata`, released. Cached by the caller like the first route."""
+    try:
+        from corpusfm.server.admin_api_identity import admin_api_config
+        from corpusfm.server import fms_admin_pki as P
+
+        cfg = admin_api_config()
+        if not cfg:
             return ""
-        info = (r.json() or {}).get("response", {}).get("productInfo", {})
-        ver = str(info.get("version", "")).strip()
-        build = str(info.get("buildDate", "")).strip()
-        return f"{ver} ({build})" if ver and build else ver
+        ok, _status, body = P.admin_api_request(
+            cfg["host"], cfg["name"], cfg["private_pem"], "GET", "/server/metadata",
+            verify_ssl=verify)
+        if not ok:
+            return ""
+        return str((body.get("response") or {}).get("ServerVersion", "")).strip()
     except Exception:  # noqa: BLE001
         return ""
 

@@ -63,6 +63,11 @@ GIT_CANDIDATES: tuple[str, ...] = ("/usr/bin/git", "/bin/git", "/usr/local/bin/g
 #: rather than accepted from argv, the environment, or PATH.
 WINDOWS_GIT_RELATIVE: tuple[str, ...] = ("git", "cmd", "git.exe")
 
+#: The macOS installer-owned relocatable git (packet 1464), relative to the installation root. On
+#: macOS `/usr/bin/git` is a Command Line Tools STUB that would prompt to install developer tools,
+#: so the fixed system list above is the wrong instrument there — as it is on Windows.
+MACOS_GIT_RELATIVE: tuple[str, ...] = ("git", "bin", "git")
+
 #: The only environment entries the inspector passes on. `HOME` is set to the repository so a
 #: stray `~/.gitconfig` cannot contribute either — git reads one whether or not we point at it.
 _GIT_ARGS = ("-c", "safe.directory=*", "-c", "core.fsmonitor=false", "-c", "protocol.ext.allow=never")
@@ -96,6 +101,12 @@ def _git_for_repo(repo: Path) -> str:
     POSIX retains its fixed system candidate list exactly.
     """
     if _platform_name() != "nt":
+        # macOS (packet 1464): the installation owns its git beside `src`, as Windows owns MinGit.
+        # Decided by what the INSTALLATION holds, because this runs as a child of the root updater
+        # where no in-process host decision exists; no Linux installation has `<root>/git`.
+        candidate = repo.parent.joinpath(*MACOS_GIT_RELATIVE)
+        if candidate.is_file() and os.access(candidate, os.X_OK):
+            return str(candidate)
         return git_executable()
     candidate = repo.parent.joinpath(*WINDOWS_GIT_RELATIVE)
     if candidate.is_file():

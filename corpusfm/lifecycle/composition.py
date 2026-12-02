@@ -48,6 +48,7 @@ from .manifest import ManifestStore
 from .service_identity import (
     SCHEDULER_ROLE,
     WEB_ROLE,
+    app_managed_definition_for,
     canonical_service_records,
     expected_service_identity,
 )
@@ -465,6 +466,12 @@ def publish_installer_identity(
                 continue
             ownership = ownership + (OwnershipEntry(ownership_class="exact_resource", kind=kind,
                                                     identifier=files[name]),)
+    # The private macOS prototypes recorded `/Library/LaunchDaemons` definitions; this build's jobs
+    # are defined inside CORPUSfm.app. Only those exact recorded paths move; names, roles and
+    # identities do not.
+    services = tuple(
+        replace(entry, unit=moved) if (moved := app_managed_definition_for(entry.name, entry.unit))
+        else entry for entry in current.services)
     previous_schema = current.schema_version
     if (current.schema_version >= 2 and current.installer.series is not None
             and current.installer.series != installer.series):
@@ -475,7 +482,7 @@ def publish_installer_identity(
     same = (current.schema_version == 2 and current.build.version == build.version
             and current.build.commit == build.commit
             and current.installer.to_dict() == installer.to_dict()
-            and ownership == current.ownership)
+            and ownership == current.ownership and services == current.services)
     record = _journal_record(journal)
     resumable = (record is not None and record.installation_id == wanted_id
                  and record.mode == "installer_identity"
@@ -528,10 +535,11 @@ def publish_installer_identity(
                 "the installer-identity journal exists but its manifest write does not agree "
                 "with this request")
         proposed = replace(current, schema_version=2, build=build, installer=installer,
-                           ownership=ownership)
+                           ownership=ownership, services=services)
         written = store.write(proposed, lock=lock, expected_generation=expected_generation)
         current = store.read()
         if (current.generation != written.generation or current.schema_version != 2
+                or current.services != services
                 or current.installer.to_dict() != installer.to_dict()
                 or current.build.version != build.version or current.build.commit != build.commit
                 or current.ownership != ownership):

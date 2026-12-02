@@ -21,9 +21,7 @@ _TOOL_CANDIDATES: list[Path] = [
     Path(__file__).parents[2] / "fms" / "bin" / "FMUpgradeTool",
     # Linux FMS (Ubuntu) — the server deployment target.
     Path("/opt/FileMaker/FileMaker Server/Database Server/bin/FMUpgradeTool"),
-    # macOS FMS.
-    Path("/Library/FileMaker Server/Tools/FMUpgradeTool"),
-    Path("/Library/FileMaker Server/Database Server/FMUpgradeTool"),
+    # macOS FMS (observed on FMS 26.0.3 / macOS 26, packet 1464).
     Path("/Library/FileMaker Server/Database Server/bin/FMUpgradeTool"),
     # Windows FMS (Program Files; co-located Windows Server deployment).
     Path(r"C:\Program Files\FileMaker\FileMaker Server\Database Server\FMUpgradeTool.exe"),

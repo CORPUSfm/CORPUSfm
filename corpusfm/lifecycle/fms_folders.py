@@ -15,13 +15,14 @@ drift and the drift is invisible until a conversion refuses on a box nobody test
 from __future__ import annotations
 
 import ntpath
+import os
 import posixpath
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Protocol
 
 from .errors import LifecycleError
-from .layout import POSIX, WINDOWS
+from .layout import POSIX, WINDOWS, host_is_macos
 
 # Claris documents 255 characters and a trailing slash on every accepted form.
 FMS_PATH_LIMIT = 255
@@ -101,8 +102,54 @@ def fms_prefix_for(flavour: str) -> str:
     if flavour == WINDOWS:
         return "filewin:/"
     if flavour == POSIX:
-        return "filelinux:/"
+        return "filemac:/" if host_is_macos() else "filelinux:/"
     raise FmsPathRefused(f"no FileMaker path prefix is defined for flavour {flavour!r}")
+
+
+# macOS FMS names a folder by VOLUME, not by mount point: `filemac:/Macintosh HD/opt/x/` for the
+# boot volume, `filemac:/Data2/x/` for `/Volumes/Data2/x`. Measured on FMS 26.0.3 (packet 1464):
+# every folder it reports carries the boot volume's name, and `filelinux:/opt/x/` is refused with
+# 400 / code 1708 "Parameter value is invalid".
+_MAC_VOLUMES = Path("/Volumes")
+
+
+def macos_boot_volume_name() -> str:
+    """The boot volume's name, as macOS itself publishes it: the one `/Volumes` entry that resolves
+    to `/`. Exactly one, or a refusal — the name is never guessed from a path component."""
+    try:
+        names = [entry.name for entry in _MAC_VOLUMES.iterdir()
+                 if entry.is_symlink() and Path(os.path.realpath(entry)) == Path("/")]
+    except OSError as exc:
+        raise FmsPathRefused(f"cannot read {_MAC_VOLUMES} to name the boot volume: {exc}") from exc
+    if len(names) != 1:
+        raise FmsPathRefused(
+            f"{_MAC_VOLUMES} names {len(names)} entries for the boot volume; expected exactly one")
+    return names[0]
+
+
+def _mac_volume_body(text: str) -> str:
+    """Absolute local path -> `<volume>/<path within it>` for the macOS FileMaker form."""
+    pure = PurePosixPath(posixpath.normpath(text))
+    if not pure.is_absolute():
+        raise FmsPathRefused(f"a macOS database folder must be absolute: {text!r}")
+    volumes = PurePosixPath(_MAC_VOLUMES)
+    if pure != volumes and pure.is_relative_to(volumes):
+        within = pure.relative_to(volumes).parts
+        mount = _MAC_VOLUMES / within[0]
+        if not os.path.ismount(mount):
+            raise FmsPathRefused(f"{mount} is not a mounted volume; refusing to name one")
+        return "/".join(within)
+    return "/".join((macos_boot_volume_name(), *pure.parts[1:]))
+
+
+def _mac_local_from_body(body: str) -> str:
+    """`<volume>/<path>` -> the local absolute path. The boot volume is `/`; any other volume is
+    `/Volumes/<name>` — exactly the two places macOS mounts a volume a FileMaker folder can name."""
+    volume, _, rest = body.lstrip("/").partition("/")
+    if not volume:
+        raise FmsPathRefused(f"{body!r} names no volume")
+    root = "/" if volume == macos_boot_volume_name() else f"{_MAC_VOLUMES}/{volume}"
+    return posixpath.join(root, rest)
 
 
 def fms_path_for(path: Path | str, *, flavour: str) -> str:
@@ -115,8 +162,12 @@ def fms_path_for(path: Path | str, *, flavour: str) -> str:
     # The prefix already ends in the separator, and a POSIX path already begins with one. Joining
     # them naively yields `filelinux://opt/...`, which is not the form Claris documents and not the
     # form the installer writes (`install.sh:1595`).
-    body = text.replace("\\", "/").strip("/")
-    rendered = f"{fms_prefix_for(flavour)}{body}/"
+    prefix = fms_prefix_for(flavour)
+    if prefix == "filemac:/":
+        body = _mac_volume_body(text).strip("/")
+    else:
+        body = text.replace("\\", "/").strip("/")
+    rendered = f"{prefix}{body}/"
     if len(rendered) > FMS_PATH_LIMIT:
         raise FmsPathRefused(
             f"the FileMaker folder form is {len(rendered)} characters; the limit is "
@@ -153,6 +204,8 @@ def local_path_from_fms(value: str, *, flavour: str) -> Path:
     if flavour == WINDOWS:
         collapsed = ntpath.normpath(body.replace("/", "\\"))
         return Path(PureWindowsPath(collapsed).as_posix().replace("/", "\\"))
+    if prefix == "filemac:/" and host_is_macos():
+        body = _mac_local_from_body(body)
     collapsed = posixpath.normpath("/" + body.lstrip("/"))
     return Path(PurePosixPath(collapsed))
 

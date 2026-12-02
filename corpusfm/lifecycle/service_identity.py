@@ -29,6 +29,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from xml.sax.saxutils import escape as _xml_escape, quoteattr as _xml_quoteattr
 
 from .errors import LifecycleError
+from . import layout as _host
 from .layout import POSIX, WINDOWS
 from .os_layout import DEFAULT_POSIX_INSTALL_DIR, DEFAULT_WINDOWS_INSTALL_DIR, OsLayout
 
@@ -541,6 +542,79 @@ def _looks_like_secrets_dir(path: str) -> bool:
     return any(part.lower() == "secrets" for part in p.parts)
 
 
+# ── launchd (macOS, packet 1464) ──────────────────────────────────────────────────────
+#
+# The same unprivileged web service, defined for launchd instead of systemd. Everything the systemd
+# renderer checks is checked here with the same helpers — identity, role-derived command, allowlisted
+# environment, layout-derived paths — because a second renderer is otherwise a second, weaker
+# boundary. What systemd enforces by sandbox directives (ProtectSystem, ReadWritePaths) has no
+# launchd equivalent; on macOS the write boundary is the ordinary POSIX ownership the installer
+# establishes, exactly as it already is on Linux underneath the sandbox.
+
+LAUNCHD_STOP_TIMEOUT_S = SYSTEMD_STOP_TIMEOUT_S
+
+
+def render_app_daemon_plist(label: str) -> str:
+    """One LaunchDaemon definition sealed inside CORPUSfm.app, registered through SMAppService.
+
+    The definition is signed with the app, so it can name nothing chosen at install time: the fixed
+    layout, the fixed account and a program inside the bundle. That program reads the install
+    directory from the published, root-owned locator and runs the same command the Linux unit names.
+    """
+    import plistlib
+
+    from .os_layout import macos_os_layout
+
+    if label not in MACOS_APP_PROGRAMS:
+        raise DefinitionNotLayoutDerived(f"CORPUSfm.app carries no daemon labelled {label!r}")
+    document = {"Label": label, "BundleProgram": MACOS_APP_PROGRAMS[label]}
+    if label == MACOS_SERVICE_NAMES[WEB_ROLE]:
+        layout = macos_os_layout()
+        identity = posix_identity(WEB_ROLE)
+        assert_unprivileged(identity)
+        log_path = str(layout.log_dir / f"{label}.log")
+        document.update({
+            "UserName": identity.account,
+            "GroupName": identity.account,
+            # RUNTIME-DIRECTORY READINESS. `/private/var/run` is emptied at every boot and only root
+            # can recreate `corpusfm/` in it (the tmpfiles substitute does, at load). launchd's own
+            # `PathState` keeps this job alive exactly while that directory exists, so the service
+            # neither races the directory at boot nor runs without it — and, the path existing, it is
+            # restarted after any exit, which is systemd's `Restart=always`.
+            "RunAtLoad": False,
+            "KeepAlive": {"PathState": {str(layout.run_dir): True}},
+            "ThrottleInterval": 5,
+            "ExitTimeOut": LAUNCHD_STOP_TIMEOUT_S,
+            "StandardOutPath": log_path,
+            "StandardErrorPath": log_path,
+        })
+    elif label == MACOS_UPDATER_LABEL:
+        # One-shot: root, no KeepAlive, no RunAtLoad. Started only by `launchctl kickstart`.
+        document.update({"UserName": MACOS_UPDATER_IDENTITY, "RunAtLoad": False,
+                         "KeepAlive": False, "AbandonProcessGroup": True})
+    else:
+        document.update({"UserName": "root", "RunAtLoad": True, "StartInterval": 3600})
+    return plistlib.dumps(document, fmt=plistlib.FMT_XML, sort_keys=True).decode("utf-8")
+
+
+def launchd_definition_names_an_identity(text: str) -> bool:
+    """True when a LaunchDaemon names an UNPRIVILEGED `UserName` and `GroupName`.
+
+    The macOS twin of `systemd_definition_names_an_identity`: launchd's default for an absent
+    `UserName` is root, so absence is refused just as an explicit root is.
+    """
+    import plistlib
+
+    try:
+        document = plistlib.loads(text.encode("utf-8"))
+    except Exception:  # noqa: BLE001 - any unparseable definition names nothing
+        return False
+    if not isinstance(document, dict):
+        return False
+    values = [document.get("UserName"), document.get("GroupName")]
+    return all(isinstance(v, str) and v and v.lower() not in ("root", "wheel", "0") for v in values)
+
+
 # ── WinSW ─────────────────────────────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
@@ -970,8 +1044,19 @@ POSIX_SERVICE_NAMES: dict[str, str] = {WEB_ROLE: "corpusfm", SCHEDULER_ROLE: "co
 WINDOWS_SERVICE_NAMES: dict[str, str] = {WEB_ROLE: "corpusfm-web",
                                          SCHEDULER_ROLE: "corpusfm-scheduler"}
 
+#: macOS launchd labels (packet 1464). The retired scheduler never existed on macOS; its entry
+#: exists only so `service_name` answers for every removable role on every platform.
+MACOS_SERVICE_NAMES: dict[str, str] = {WEB_ROLE: "com.corpusfm.web",
+                                       SCHEDULER_ROLE: "com.corpusfm.scheduler"}
+
 #: Where each platform's service manager reads its definition from.
 POSIX_UNIT_DIR = "/etc/systemd/system"
+#: Where the private macOS prototypes wrote their plists. Only removal and upgrade still name it.
+LAUNCHD_DAEMON_DIR = "/Library/LaunchDaemons"
+#: The signed app that owns the macOS daemons. SMAppService attributes them to it, which is what makes
+#: macOS name CORPUSfm, rather than the signing identity, when it asks for background approval.
+MACOS_APP_BUNDLE = "/Applications/CORPUSfm.app"
+MACOS_APP_DAEMON_DIR = f"{MACOS_APP_BUNDLE}/Contents/Library/LaunchDaemons"
 WINDOWS_SERVICE_SUBDIR = "services"
 
 # ── the MANAGED UNIT vocabulary (packet 1246-09 §Y) ───────────────────────────────────────────
@@ -1004,6 +1089,39 @@ UNIT_KINDS: tuple[str, ...] = (UNIT_KIND_SERVICE, UNIT_KIND_SCHEDULED_TASK)
 POSIX_UPDATER_UNIT_NAME = "corpusfm-update"
 POSIX_UPDATER_UNIT_PATH = f"{POSIX_UNIT_DIR}/{POSIX_UPDATER_UNIT_NAME}.service"
 
+#: The macOS updater: a one-shot LaunchDaemon, started only by `launchctl kickstart`.
+MACOS_UPDATER_LABEL = "com.corpusfm.update"
+MACOS_UPDATER_PLIST_PATH = f"{MACOS_APP_DAEMON_DIR}/{MACOS_UPDATER_LABEL}.plist"
+
+#: The macOS substitute for `/etc/tmpfiles.d/corpusfm.conf`: a root LaunchDaemon that recreates the
+#: run directory at boot and ages preview temp files. Not a service record.
+MACOS_TMPFILES_LABEL = "com.corpusfm.tmpfiles"
+
+#: Each daemon's program, relative to the app bundle (`BundleProgram`).
+MACOS_APP_PROGRAMS: dict[str, str] = {
+    MACOS_SERVICE_NAMES[WEB_ROLE]: "Contents/MacOS/corpusfm-web",
+    MACOS_UPDATER_LABEL: "Contents/MacOS/corpusfm-update",
+    MACOS_TMPFILES_LABEL: "Contents/MacOS/corpusfm-tmpfiles",
+}
+
+
+def is_app_managed_definition(definition_path) -> bool:
+    """True for a definition sealed inside the installed CORPUSfm.app."""
+    path = PurePosixPath(str(definition_path or ""))
+    return str(path.parent) == MACOS_APP_DAEMON_DIR and path.suffix == ".plist"
+
+
+def app_managed_definition_for(name: str, definition_path):
+    """The app definition replacing a prototype's `/Library/LaunchDaemons` one, else None."""
+    if name in MACOS_APP_PROGRAMS and definition_path == f"{LAUNCHD_DAEMON_DIR}/{name}.plist":
+        return f"{MACOS_APP_DAEMON_DIR}/{name}.plist"
+    return None
+
+
+def uses_launchd(flavour: str) -> bool:
+    """True when this POSIX installation's service manager is launchd — i.e. on a macOS host."""
+    return flavour == POSIX and _host.host_is_macos()
+
 #: The Windows updater is a SCHEDULED TASK. Its display name is the registration identity, and the
 #: script it runs is the recorded definition.
 WINDOWS_UPDATER_TASK_NAME = "CORPUSfm Update"
@@ -1012,11 +1130,20 @@ WINDOWS_UPDATER_SCRIPT_RELATIVE = r"bin\corpusfm-update.ps1"
 #: The updater runs privileged — that is its entire reason for existing (packet 1246-03: the
 #: services are unprivileged, and a privileged one-shot performs what they may not).
 POSIX_UPDATER_IDENTITY = "root"
+MACOS_UPDATER_IDENTITY = "root"
 WINDOWS_UPDATER_IDENTITY = "SYSTEM"
 
 
 def updater_records(flavour: str, install_dir) -> dict:
     """The updater's managed-unit facts, per platform. Recorded, never inferred at removal time."""
+    if uses_launchd(flavour):
+        return {
+            "role": UPDATER_ROLE,
+            "name": MACOS_UPDATER_LABEL,
+            "identity": MACOS_UPDATER_IDENTITY,
+            "unit": MACOS_UPDATER_PLIST_PATH,
+            "unit_kind": UNIT_KIND_SERVICE,
+        }
     if flavour == POSIX:
         return {
             "role": UPDATER_ROLE,
@@ -1043,6 +1170,8 @@ def service_name(role: str, flavour: str) -> str:
     # service must be able to name it (packet 1361-01, round 3).
     if role not in REMOVABLE_SERVICE_ROLES:
         raise PrivilegedIdentityRefused(f"unknown service role {role!r}")
+    if uses_launchd(flavour):
+        return MACOS_SERVICE_NAMES[role]
     try:
         return {POSIX: POSIX_SERVICE_NAMES, WINDOWS: WINDOWS_SERVICE_NAMES}[flavour][role]
     except KeyError as exc:
@@ -1057,6 +1186,9 @@ def service_definition_path(role: str, flavour: str, install_dir) -> str:
     observed service resolves to THIS file rather than to a same-named one somebody else installed.
     """
     name = service_name(role, flavour)
+    if uses_launchd(flavour):
+        base = MACOS_APP_DAEMON_DIR if name in MACOS_APP_PROGRAMS else LAUNCHD_DAEMON_DIR
+        return f"{base}/{name}.plist"
     if flavour == POSIX:
         return f"{POSIX_UNIT_DIR}/{name}.service"
     root = canonical_install_dir(WINDOWS, install_dir)

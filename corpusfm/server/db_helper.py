@@ -78,6 +78,26 @@ HANDOFF_ROOT = "/var/lib/corpusfm/handoff"
 # than a bare name, which is what an ApplyPermit has to capture.
 BROKER_DATABASES_DIR = "/opt/FileMaker/FileMaker Server/Data/Databases"
 
+#: macOS (packet 1464): FileMaker Server's fixed root, and the handoff root recorded canonically
+#: under `/private` like every other layout path. Chosen at CALL time from the one host decision.
+MACOS_HANDOFF_ROOT = "/private/var/lib/corpusfm/handoff"
+MACOS_BROKER_DATABASES_DIR = "/Library/FileMaker Server/Data/Databases"
+
+
+def _macos() -> bool:
+    from corpusfm.lifecycle import layout
+
+    return layout.host_is_macos()
+
+
+def _handoff_root() -> str:
+    return MACOS_HANDOFF_ROOT if _macos() else HANDOFF_ROOT
+
+
+def _broker_databases_dir() -> str:
+    return MACOS_BROKER_DATABASES_DIR if _macos() else BROKER_DATABASES_DIR
+
+
 DIRECT_COMPARTMENT = "direct_compartment"
 BROKER = "broker"
 
@@ -602,7 +622,7 @@ def _broker_target_path(db_name: str) -> "Path | None":
             return found
         root = win_db_ops.databases_dir()
         return None if root is None else (root / f"{db_name}.fmp12")
-    return Path(BROKER_DATABASES_DIR) / f"{db_name}.fmp12"
+    return Path(_broker_databases_dir()) / f"{db_name}.fmp12"
 
 
 def _resolve_target(db_name: str) -> "tuple[Path | None, str]":
@@ -720,7 +740,7 @@ def _make_handoff() -> "str | None":
     if not ok or not out:
         return None
     path = out.strip().splitlines()[-1].strip()
-    return path if path.startswith(HANDOFF_ROOT + "/") else None
+    return path if path.startswith(_handoff_root() + "/") else None
 
 
 # ``place_via_handoff`` is RETIRED (Codex ruling, 2026-08-04). It was the generic name-addressed

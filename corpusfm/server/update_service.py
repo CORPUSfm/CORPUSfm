@@ -458,6 +458,13 @@ def _observation_route(repo: Optional[Path]) -> tuple[str, str, str]:
         "reporting an installation without a privileged updater.")
 
 
+def _installed_version() -> Optional[str]:
+    """What is installed is known even when the check is refused; a refusal must not hide it."""
+    import corpusfm
+
+    return corpusfm.__version__
+
+
 def check(repo: Optional[Path] = None, *, refresh: bool = False) -> CheckResult:
     """Resolve the update state, and say HOW it was resolved.
 
@@ -482,6 +489,7 @@ def check(repo: Optional[Path] = None, *, refresh: bool = False) -> CheckResult:
 
     if route == "refuse":
         return CheckResult(
+            current_version=_installed_version(),
             current_head=_rev_parse(repo_dir, "HEAD") if (repo_dir / ".git").exists() else None,
             checked=False, error=message, error_class=reason,
             observation=OBSERVATION_CLASSIFIED,
@@ -499,7 +507,8 @@ def check(repo: Optional[Path] = None, *, refresh: bool = False) -> CheckResult:
         return res
 
     if not _UPDATE_LOCK.acquire(blocking=False):
-        return CheckResult(checked=False, error="An update operation is already in progress.",
+        return CheckResult(current_version=_installed_version(), checked=False,
+                           error="An update operation is already in progress.",
                            error_class="update_in_progress",
                            observation=OBSERVATION_CLASSIFIED)
     try:
@@ -525,7 +534,7 @@ def check(repo: Optional[Path] = None, *, refresh: bool = False) -> CheckResult:
         res.observation = OBSERVATION_OBSERVED
         return res
     return CheckResult(
-        current_version=None,
+        current_version=_installed_version(),
         current_head=_rev_parse(repo_dir, "HEAD") if (repo_dir / ".git").exists() else None,
         checked=False, error=observed.message or "The privileged update observation failed.",
         error_class=observed.reason_code,
@@ -665,6 +674,30 @@ def _default_restart_scheduler(supervised: bool) -> None:
 
 PRIVILEGED_UNIT = "corpusfm-update.service"
 PRIVILEGED_UNIT_PATH = Path("/etc/systemd/system") / PRIVILEGED_UNIT
+#: macOS (packet 1464): the same fixed one-shot as a LaunchDaemon, started by `launchctl kickstart`
+#: through the one sudoers grant. Like `schtasks /Run`, kickstart returns once the job is started,
+#: and the outcome loop below waits for this request's own record either way.
+PRIVILEGED_LAUNCHD_LABEL = "com.corpusfm.update"
+#: Defined inside CORPUSfm.app; a private prototype not yet repaired by its installer still has the
+#: plain LaunchDaemon, under the same label.
+PRIVILEGED_LAUNCHD_PATHS = tuple(
+    Path(base) / f"{PRIVILEGED_LAUNCHD_LABEL}.plist"
+    for base in ("/Applications/CORPUSfm.app/Contents/Library/LaunchDaemons",
+                 "/Library/LaunchDaemons"))
+
+
+def _macos() -> bool:
+    from corpusfm.lifecycle import layout
+
+    return layout.host_is_macos()
+
+
+def _privileged_trigger() -> list:
+    if os.name == "nt":
+        return ["schtasks", "/Run", "/TN", PRIVILEGED_TASK]
+    if _macos():
+        return ["sudo", "-n", "/bin/launchctl", "kickstart", f"system/{PRIVILEGED_LAUNCHD_LABEL}"]
+    return ["sudo", "-n", "/usr/bin/systemctl", "start", PRIVILEGED_UNIT]
 PRIVILEGED_TASK = "CORPUSfm Update"
 
 PRIVILEGED_PRESENT = "present"
@@ -695,7 +728,8 @@ def privileged_updater_state() -> str:
         text = ((probe.stderr or "") + (probe.stdout or "")).lower()
         return PRIVILEGED_ABSENT if "cannot find" in text or "does not exist" in text else PRIVILEGED_UNKNOWN
     try:
-        return PRIVILEGED_PRESENT if PRIVILEGED_UNIT_PATH.exists() else PRIVILEGED_ABSENT
+        paths = PRIVILEGED_LAUNCHD_PATHS if _macos() else (PRIVILEGED_UNIT_PATH,)
+        return PRIVILEGED_PRESENT if any(p.exists() for p in paths) else PRIVILEGED_ABSENT
     except OSError:
         return PRIVILEGED_UNKNOWN
 
@@ -836,8 +870,7 @@ def _trigger_privileged_update(*, expected_head: str, actor: str,
         return ApplyResult(False, "request_not_written", 500, request_id=request_id,
                            message=f"Could not record the update request: {exc}")
 
-    cmd = (["schtasks", "/Run", "/TN", PRIVILEGED_TASK] if os.name == "nt"
-           else ["sudo", "-n", "/usr/bin/systemctl", "start", PRIVILEGED_UNIT])
+    cmd = _privileged_trigger()
     try:
         started = _sp.run(cmd, capture_output=True, text=True, timeout=_TRIGGER_TIMEOUT_SECONDS)
     except _sp.TimeoutExpired:

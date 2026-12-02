@@ -57,6 +57,42 @@ urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 logger = logging.getLogger(__name__)
 
+# FileMaker Server 2024 (21.1.8, measured on VM-SEQUOIA-FMS21, packet 1464) refuses a container
+# PATCH sent as application/octet-stream: 400, code -1004, "Unsupported OData request format ...
+# Only JSON, XML, GIF, PNG, TIFF, PDF, and JPEG are supported." FMS 2025/2026 accept it. The same
+# FMS 2024 server stores arbitrary bytes sent as application/pdf and returns them byte-exact (as
+# application/octet-stream, no Content-Disposition), and an EMPTY such PATCH clears the container
+# and keeps the row. So octet-stream stays the first attempt and that one refusal — and only it —
+# is retried once as application/pdf. The bytes and the short filename are unchanged.
+_CONTAINER_TYPE = "application/octet-stream"
+_CONTAINER_FALLBACK_TYPE = "application/pdf"
+_UNSUPPORTED_FORMAT = "-1004"
+
+
+def _unsupported_request_format(resp) -> bool:
+    if resp.status_code != 400:
+        return False
+    try:
+        return str((resp.json().get("error") or {}).get("code")) == _UNSUPPORTED_FORMAT
+    except Exception:
+        return False
+
+
+def patch_container(session, url: str, data: bytes, *, filename: str, **kwargs):
+    """PATCH raw bytes into a container (its ``$value``, or the property itself to clear it)."""
+    def send(content_type: str):
+        return session.patch(
+            url, data=data,
+            headers={"Content-Type": content_type,
+                     "Content-Disposition": f'attachment; filename="{filename}"'},
+            **kwargs)
+
+    resp = send(_CONTAINER_TYPE)
+    if _unsupported_request_format(resp):
+        resp = send(_CONTAINER_FALLBACK_TYPE)
+    return resp
+
+
 # (connect, read) seconds injected on EVERY FM OData call that doesn't set its own. Without a timeout a
 # stalled FMS/proxy connection blocks the calling thread FOREVER — which wedged an import-queue worker
 # (multi-threaded FM writes) with no recovery and no logged error (packet 055 live debugging). `read` is
@@ -546,15 +582,8 @@ class FileMakerODataBackend:
         """
         field = reg.container_field(table, field)
         url = self._url(f"{self._phys(table)}('{record_uuid}')/{field}/$value")
-        resp = self._session.patch(
-            url,
-            data=data,
-            headers={
-                "Content-Type": "application/octet-stream",
-                "Content-Disposition": 'attachment; filename="data.bin"',
-            },
-            timeout=_FM_CONTAINER_TIMEOUT,
-        )
+        resp = patch_container(self._session, url, data, filename="data.bin",
+                               timeout=_FM_CONTAINER_TIMEOUT)
         resp.raise_for_status()
 
     def _encrypt_blobs(self) -> bool:
@@ -1254,11 +1283,7 @@ class FileMakerODataBackend:
         if not url:
             return
         try:
-            self._session.patch(
-                url, data=b"",
-                headers={"Content-Type": "application/octet-stream",
-                         "Content-Disposition": f'attachment; filename="{filename}"'},
-            ).raise_for_status()
+            patch_container(self._session, url, b"", filename=filename).raise_for_status()
         except Exception:
             logger.debug("FM OData: clear SETTING.%s failed", field, exc_info=True)
 
@@ -1304,11 +1329,7 @@ class FileMakerODataBackend:
         url = self._setting_container_url("AiKeys")
         if not url:
             raise RuntimeError("FM OData: SETTING singleton not found — cannot write AiKeys.")
-        resp = self._session.patch(
-            url, data=data,
-            headers={"Content-Type": "application/octet-stream",
-                     "Content-Disposition": 'attachment; filename="aikeys.bin"'},
-        )
+        resp = patch_container(self._session, url, data, filename="aikeys.bin")
         resp.raise_for_status()
 
     def clear_ai_keys(self) -> None:
@@ -1337,11 +1358,7 @@ class FileMakerODataBackend:
         url = self._setting_container_url("NotifySecret")
         if not url:
             raise RuntimeError("FM OData: SETTING singleton not found — cannot write NotifySecret.")
-        resp = self._session.patch(
-            url, data=data,
-            headers={"Content-Type": "application/octet-stream",
-                     "Content-Disposition": 'attachment; filename="notify.bin"'},
-        )
+        resp = patch_container(self._session, url, data, filename="notify.bin")
         resp.raise_for_status()
 
     def clear_notify_secret(self) -> None:
@@ -1371,11 +1388,7 @@ class FileMakerODataBackend:
         url = self._setting_container_url("OidcSecret")
         if not url:
             raise RuntimeError("FM OData: SETTING singleton not found — cannot write OidcSecret.")
-        resp = self._session.patch(
-            url, data=data,
-            headers={"Content-Type": "application/octet-stream",
-                     "Content-Disposition": 'attachment; filename="oidc.bin"'},
-        )
+        resp = patch_container(self._session, url, data, filename="oidc.bin")
         resp.raise_for_status()
 
     def clear_oidc_secret(self) -> None:

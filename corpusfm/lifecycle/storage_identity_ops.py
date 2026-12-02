@@ -28,8 +28,9 @@ import secrets
 import shutil
 import stat
 import sys
+import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -211,6 +212,25 @@ def _probe_fact(result) -> str:
     return ProbeFact.REFUSED.value
 
 
+#: FileMaker Server can restart its own web server a few seconds after an activation, outside any
+#: CORPUSfm call (packet 1464, TESTING-SONOMA-FMS21 / FMS 21.1.8: a second `httpd -k restart` 10 s
+#: after the proxy's, which cut the 869 KB `$metadata` response of the compose probe). An
+#: INCONCLUSIVE answer is therefore asked again, boundedly. REFUSED and ACCEPTED are final.
+COMPOSE_PROBE_ATTEMPTS = 4
+COMPOSE_PROBE_INTERVAL_SECONDS = 5.0
+_sleep = time.sleep
+
+
+def _probe_until_conclusive(adapter, secret):
+    result = adapter.probe(secret)
+    for _ in range(COMPOSE_PROBE_ATTEMPTS - 1):
+        if _probe_fact(result) != ProbeFact.INCONCLUSIVE.value:
+            break
+        _sleep(COMPOSE_PROBE_INTERVAL_SECONDS)
+        result = adapter.probe(secret)
+    return result
+
+
 def _secrets_layout(lifecycle_layout):
     """The SECRETS store needs an ``OsLayout``; ``lifecycle_layout`` is the LIFECYCLE record layout.
 
@@ -297,40 +317,63 @@ def collect_facts(inputs: StorageInputs, *, adapter, lifecycle_layout=None) -> S
     odata = si.Reachability.UNKNOWN.value
     settings_state = si.SettingsState.UNKNOWN.value
 
-    default_result = adapter.probe(BOOTSTRAP_SECRET)
-    odata = (
-        si.Reachability.REACHABLE.value if getattr(default_result, "reachable", False)
-        else si.Reachability.UNREACHABLE.value
-    )
-    # AN UNREACHABLE SERVER YIELDS NO PROBE FACTS AT ALL.
-    #
-    # CORRECTED after the blind implementation review of 2026-08-05, which reproduced this: the
-    # first version recorded `default_probe = INCONCLUSIVE` beside `odata = UNREACHABLE`, and
-    # `validate_relations` refuses exactly that pair by name — so an FMS that is installed but
-    # STOPPED produced a relation violation instead of `FMS_UNREACHABLE`, making that state, its
-    # next_action and §10.2's repair row unreachable code. A probe against a server that did not
-    # answer was never attempted; recording it as attempted-and-inconclusive was the error.
-    default_probe = (
-        _probe_fact(default_result) if odata == si.Reachability.REACHABLE.value
-        else ProbeFact.NOT_ATTEMPTED.value
-    )
-    if default_probe == ProbeFact.ACCEPTED.value:
-        settings_state = _settings_value(default_result)
+    # STORED CREDENTIAL FIRST (packet 1464). A working installation is classified by the credential
+    # it actually uses; probing the shipped default as well only adds a known-failing login that
+    # FileMaker counts toward its account lockout. The default is still probed whenever it can
+    # decide something: no promoted credential, the promoted credential IS the default (the
+    # recovery procedure), or the promoted credential was not accepted. When it is skipped the fact
+    # says NOT_ATTEMPTED, never a guessed answer.
+    promoted_result = None
+    if promoted is not None and promoted.secret != BOOTSTRAP_SECRET:
+        promoted_result = adapter.probe(promoted.secret)
+    if promoted_result is not None and getattr(promoted_result, "reachable", False) \
+            and _probe_fact(promoted_result) == ProbeFact.ACCEPTED.value:
+        odata = si.Reachability.REACHABLE.value
+        promoted_probe = ProbeFact.ACCEPTED.value
+        settings_state = _settings_value(promoted_result)
+    else:
+        default_result = adapter.probe(BOOTSTRAP_SECRET)
+        odata = (
+            si.Reachability.REACHABLE.value if getattr(default_result, "reachable", False)
+            else si.Reachability.UNREACHABLE.value
+        )
+        # AN UNREACHABLE SERVER YIELDS NO PROBE FACTS AT ALL.
+        #
+        # CORRECTED after the blind implementation review of 2026-08-05, which reproduced this:
+        # the first version recorded `default_probe = INCONCLUSIVE` beside `odata = UNREACHABLE`,
+        # and `validate_relations` refuses exactly that pair by name — so an FMS that is installed
+        # but STOPPED produced a relation violation instead of `FMS_UNREACHABLE`, making that
+        # state, its next_action and §10.2's repair row unreachable code. A probe against a server
+        # that did not answer was never attempted; recording it as attempted-and-inconclusive was
+        # the error.
+        default_probe = (
+            _probe_fact(default_result) if odata == si.Reachability.REACHABLE.value
+            else ProbeFact.NOT_ATTEMPTED.value
+        )
+        if default_probe == ProbeFact.ACCEPTED.value:
+            settings_state = _settings_value(default_result)
 
-    if promoted is not None and odata == si.Reachability.REACHABLE.value:
-        if promoted.secret == BOOTSTRAP_SECRET:
-            # The promoted secret IS the bootstrap default — the state the recovery procedure
-            # deliberately creates. One probe feeds both axes; probing twice would present one fact
-            # as two independent authorities that happen to agree.
-            promoted_probe = default_probe
-        else:
-            promoted_result = adapter.probe(promoted.secret)
-            promoted_probe = _probe_fact(promoted_result)
-            if promoted_probe == ProbeFact.ACCEPTED.value:
-                settings_state = _settings_value(promoted_result)
+        if promoted is not None and odata == si.Reachability.REACHABLE.value:
+            if promoted.secret == BOOTSTRAP_SECRET:
+                # The promoted secret IS the bootstrap default — the state the recovery procedure
+                # deliberately creates. One probe feeds both axes; probing twice would present one
+                # fact as two independent authorities that happen to agree.
+                promoted_probe = default_probe
+            else:
+                # Already probed above and not accepted. A REFUSAL or an authenticated-without-
+                # OData answer is reused rather than repeated; an answer from a server that did not
+                # answer then is asked again now that the server has answered the default.
+                if not getattr(promoted_result, "reachable", False):
+                    promoted_result = adapter.probe(promoted.secret)
+                promoted_probe = _probe_fact(promoted_result)
+                if promoted_probe == ProbeFact.ACCEPTED.value:
+                    settings_state = _settings_value(promoted_result)
 
     if staged is not None and odata == si.Reachability.REACHABLE.value:
-        if staged.secret == BOOTSTRAP_SECRET:
+        if staged.secret == BOOTSTRAP_SECRET and default_probe == ProbeFact.NOT_ATTEMPTED.value:
+            candidate_result = adapter.probe(BOOTSTRAP_SECRET)
+            candidate_probe = _probe_fact(candidate_result)
+        elif staged.secret == BOOTSTRAP_SECRET:
             candidate_probe = default_probe
         elif promoted is not None and staged.secret == promoted.secret:
             candidate_probe = promoted_probe
@@ -530,6 +573,36 @@ def _close_journal(journal, lock, report: StorageReport) -> StorageReport:
     return report
 
 
+def _close_unlanded_rotation(inputs, record, journal, lock, report: StorageReport,
+                             lifecycle_layout) -> StorageReport:
+    """Close a rotation that ended without completing, and retire its evidence when nothing is owed.
+
+    A rotation that did not land (`no_change`) left FileMaker on the credential that was already in
+    force, which is still promoted: the staged candidate is gone and the backup is a copy of what is
+    live. Resolving the journal while the operation record stays at `rotation_attempted` is the pair
+    that stranded VM-TAHOE-FMS26 (packet 1464): the installer then retired the journal, and a
+    mid-flight record with no journal reads as unreadable evidence that no verb may touch. So the
+    journal is resolved FIRST and the evidence retired after it — the order every discharge here
+    uses, so a crash between the two leaves a matching-resolved pair the next storage verb finishes.
+    Every other result keeps its record: work is owed.
+    """
+    report = _close_journal(journal, lock, report)
+    if report.result != NO_CHANGE:
+        return report
+    try:
+        closed = journal.read()
+    except Exception:  # noqa: BLE001 — unreadable: keep the evidence, it is all there is
+        return report
+    if closed is None or closed.operation_id != record.operation_id \
+            or closed.state != JOURNAL_RESOLVED:
+        return report
+    store.discard_staged(inputs.secrets_dir, layout=_secrets_layout(lifecycle_layout))
+    store.discard_backup(inputs.secrets_dir, record.operation_id,
+                         layout=_secrets_layout(lifecycle_layout))
+    rec.discharge(inputs.secrets_dir, layout=_secrets_layout(lifecycle_layout))
+    return replace(report, unresolved_operation=None)
+
+
 def _checkpoint(journal, lock, subsystem: str) -> None:
     try:
         journal.checkpoint(lock=lock, subsystem=subsystem)
@@ -601,6 +674,36 @@ def _discharge_non_authority(inputs, ev, record, *, journal, lock, lifecycle_lay
         store.discard_backup(inputs.secrets_dir, record.operation_id, layout=_secrets_layout(lifecycle_layout))
     rec.discharge(inputs.secrets_dir, layout=_secrets_layout(lifecycle_layout))
 
+    # ABORT ALSO RETIRES THE MATCHING RESOLVED ENTRY (packet 1464). The storage record just proved
+    # the entry is this storage operation's — by operation and installation — and it is resolved,
+    # so nothing is owed by it. Leaving it made the installer's preflight refuse forever when the
+    # entry carried no subsystem: it could name no provider to retire it, and storage was the only
+    # component holding the proof. Done AFTER the record is retired, as everywhere here.
+    retired_entry = False
+    if verb == "abort" and ev == OperationEvidence.MATCHING_RESOLVED.value and lock is not None:
+        try:
+            entry = journal.read()
+            if entry is not None and entry.operation_id == record.operation_id \
+                    and entry.installation_id == record.installation_id \
+                    and entry.state == JOURNAL_RESOLVED:
+                journal.discard(lock=lock)
+                retired_entry = True
+        except Exception as exc:  # noqa: BLE001
+            # Reachable only through a filesystem fault: the entry was just read back resolved and
+            # the lifecycle lock is held, so `discard` can fail only in the unlink or the directory
+            # sync. abort cannot be the retry — the record that made it applicable is gone. The
+            # entry is resolved and identified here, so the existing provider-journal retirement
+            # (which accepts an entry naming no subsystem when operation and installation match)
+            # is the supported route, and the message says exactly that.
+            return _refuse(
+                "journal_retirement_failed",
+                f"the storage operation's evidence was retired, but its resolved lifecycle entry "
+                f"could not be removed ({type(exc).__name__}). Retire it with the lifecycle "
+                f"command `composition discard-provider` for provider storage, operation "
+                f"{record.operation_id}, installation {record.installation_id}; then re-run the "
+                f"installer.",
+                result=MANUAL_ACTION_REQUIRED, operation_id=record.operation_id)
+
     detail = {
         rec.EVIDENCE_INERT_PREPARED:
             "a storage operation record was found that had not begun and had changed nothing; it "
@@ -612,7 +715,8 @@ def _discharge_non_authority(inputs, ev, record, *, journal, lock, lifecycle_lay
             "a completed storage operation's evidence was found with no lifecycle entry; it was "
             "retired.",
         OperationEvidence.MATCHING_RESOLVED.value:
-            "a completed storage operation's evidence was retired.",
+            "a completed storage operation's evidence was retired"
+            + (" with its resolved lifecycle entry." if retired_entry else "."),
     }[ev]
     return StorageReport(
         result=NO_CHANGE, operation_id=record.operation_id,
@@ -899,7 +1003,7 @@ def _run_fresh_sequence(inputs, record, facts, *, adapter, journal, lifecycle_la
                              layout=_secrets_layout(lifecycle_layout), identity_established_by_this_run=True)
 
     report = _rotate(inputs, record, adapter=adapter, current=BOOTSTRAP_SECRET,
-                     lifecycle_layout=lifecycle_layout)
+                     lifecycle_layout=lifecycle_layout, journal=journal, lock=lock)
     if report.result != COMPLETED:
         return report
     record = rec.read(inputs.secrets_dir, layout=_secrets_layout(lifecycle_layout)) or record
@@ -944,9 +1048,16 @@ def _incomplete(record, code: str, detail: str) -> StorageReport:
 # ── rotation (§7) ────────────────────────────────────────────────────────────
 
 
-def _rotate(inputs, record, *, adapter, current: str, lifecycle_layout) -> StorageReport:
+def _rotate(inputs, record, *, adapter, current: str, lifecycle_layout,
+            journal=None, lock=None) -> StorageReport:
     """Stage, change, PROBE, promote. Never promote on a return value alone."""
     if _before(record.phase, OperationPhase.ROTATION_ATTEMPTED):
+        # The journal names the work as STORAGE's before the remote change (packet 1464). A repair
+        # opens its bracket and rotates without any other checkpoint, so its resolved entry used to
+        # carry no subsystem; the installer could not attribute it, could not retire it, and every
+        # later run refused on it (VM-TAHOE-FMS26, operation aea38aba).
+        if journal is not None and lock is not None:
+            _checkpoint(journal, lock, "storage:rotation")
         candidate_secret = secrets.token_urlsafe(SECRET_ENTROPY_BYTES)
         backup = store.back_up_promoted(inputs.secrets_dir, record.operation_id,
                                         layout=_secrets_layout(lifecycle_layout))
@@ -1033,7 +1144,7 @@ def _compose(inputs, record, *, adapter, lifecycle_layout, corpus_id, mode) -> S
     if promoted is None:
         return _incomplete(record, "no_promoted_credential",
                            "no promoted credential is recorded after rotation.")
-    verify = adapter.probe(promoted.secret)
+    verify = _probe_until_conclusive(adapter, promoted.secret)
     if _probe_fact(verify) != ProbeFact.ACCEPTED.value:
         return _incomplete(record, "odata_not_verified",
                            "the promoted credential did not verify over OData.")
@@ -1175,9 +1286,9 @@ def repair(inputs: StorageInputs, *, adapter, lock, journal, lifecycle_layout=No
     _open_journal(journal, lock, record=record)
 
     report = _rotate(inputs, record, adapter=adapter, current=BOOTSTRAP_SECRET,
-                     lifecycle_layout=lifecycle_layout)
+                     lifecycle_layout=lifecycle_layout, journal=journal, lock=lock)
     if report.result != COMPLETED:
-        return _close_journal(journal, lock, report)
+        return _close_unlanded_rotation(inputs, record, journal, lock, report, lifecycle_layout)
     record = rec.read(inputs.secrets_dir, layout=_secrets_layout(lifecycle_layout)) or record
 
     promoted = store.load(inputs.secrets_dir, layout=_secrets_layout(lifecycle_layout))
@@ -1325,9 +1436,9 @@ def adopt(inputs: StorageInputs, *, adapter, lock, journal, lifecycle_layout=Non
     _open_journal(journal, lock, record=record)
 
     report = _rotate(inputs, record, adapter=adapter, current=BOOTSTRAP_SECRET,
-                     lifecycle_layout=lifecycle_layout)
+                     lifecycle_layout=lifecycle_layout, journal=journal, lock=lock)
     if report.result != COMPLETED:
-        return _close_journal(journal, lock, report)
+        return _close_unlanded_rotation(inputs, record, journal, lock, report, lifecycle_layout)
     record = rec.read(inputs.secrets_dir, layout=_secrets_layout(lifecycle_layout)) or record
 
     report = _compose(inputs, record, adapter=adapter, lifecycle_layout=lifecycle_layout,
@@ -1422,7 +1533,7 @@ def resume(inputs: StorageInputs, operation_id: str, *, adapter, lock, journal,
         if residue is not None:
             return residue
         report = _rotate(inputs, record, adapter=adapter, current=BOOTSTRAP_SECRET,
-                         lifecycle_layout=lifecycle_layout)
+                         lifecycle_layout=lifecycle_layout, journal=journal, lock=lock)
         if report.result != COMPLETED:
             return report
         record = rec.read(inputs.secrets_dir, layout=_secrets_layout(lifecycle_layout)) or record

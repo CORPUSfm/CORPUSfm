@@ -61,7 +61,8 @@ _SEVERITY = (inv.SVC_IDENTITY_DISAGREES, inv.SVC_EXECUTABLE_OUTSIDE, inv.SVC_NAM
 def _registration(record: dict, *, flavour: str, runner) -> tuple:
     """`(state, probe)` from the platform's own fixed-argv observation. Never a control action."""
     if flavour == POSIX:
-        return sc.posix_unit_state(f"{record['name']}.service", runner=runner)
+        # The recorded definition says which manager owns the unit: a plist is launchd (macOS).
+        return sc.managed_unit_state(record["name"], record.get("unit"), runner=runner)
     if record.get("unit_kind") == UNIT_KIND_SCHEDULED_TASK:
         return sc.windows_scheduled_task_state(record["name"], runner=runner)
     return sc.windows_service_state(record["name"], runner=runner)

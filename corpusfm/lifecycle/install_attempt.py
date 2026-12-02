@@ -177,12 +177,34 @@ def attempt_paths(layout) -> AttemptPaths:
                         Path(layout.journal_file).parent.parent.parent / WINDOWS_CONTAINER_NAME)
 
 
+#: The same four managed files on macOS (packet 1464). `/etc` lives under `/private`, `/usr/local`
+#: does not, and the tmpfiles substitute is a LaunchDaemon plist.
+_MACOS_SYSTEM_FILES = {
+    "cli_shim": ("SYSROOT", "usr", "local", "bin", "corpusfm"),
+    "db_helper_sudoers": ("ROOT", "etc", "sudoers.d", "corpusfm-db-helper"),
+    "update_sudoers": ("ROOT", "etc", "sudoers.d", "corpusfm-update"),
+    "tmpfiles": ("SYSROOT", "Library", "LaunchDaemons", "com.corpusfm.tmpfiles.plist"),
+}
+
+
+def _macos_shaped(root: Path, lock_file) -> bool:
+    return lock_file is not None and Path(lock_file).parent == root / "var" / "run" / "corpusfm"
+
+
+def _system_paths_from(root: Path, *, macos: bool) -> dict:
+    if not macos:
+        return {name: str(root.joinpath(*parts)) for name, parts in _POSIX_SYSTEM_FILES.items()}
+    sysroot = root.parent if root.name == "private" else root
+    return {name: str((sysroot if parts[0] == "SYSROOT" else root).joinpath(*parts[1:]))
+            for name, parts in _MACOS_SYSTEM_FILES.items()}
+
+
 def system_paths(layout) -> dict:
-    """The fixed Linux system files the installer may create, from the layout's own root."""
+    """The fixed POSIX system files the installer may create, from the layout's own root."""
     if layout.kind != POSIX:
         return {}
     root = Path(layout.locator_dir).parent.parent
-    return {name: str(root.joinpath(*parts)) for name, parts in _POSIX_SYSTEM_FILES.items()}
+    return _system_paths_from(root, macos=_macos_shaped(root, getattr(layout, "lock_file", None)))
 
 
 def _lstat(path) -> os.stat_result | None:
@@ -1149,8 +1171,10 @@ def overwrote_managed_file(record: AttemptRecord, target: str, *, names=MANAGED_
     if record.platform != POSIX:
         return False
     root = Path(record.paths["config_dir"]).parent.parent
-    if not any(_canon(target, POSIX) == _canon(str(root.joinpath(*_POSIX_SYSTEM_FILES[n])), POSIX)
-               for n in names):
+    run_dir = record.paths.get("run_dir")
+    files = _system_paths_from(root, macos=bool(run_dir) and Path(run_dir) ==
+                               root / "var" / "run" / "corpusfm")
+    if not any(_canon(target, POSIX) == _canon(files[n], POSIX) for n in names):
         return False
     entries = [e for e in record.ledger if e.kind == "file" and _canon(e.target, POSIX) == _canon(target, POSIX)]
     return bool(entries) and entries[0].intent == "overwrite" and any(

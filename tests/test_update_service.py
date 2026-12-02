@@ -697,3 +697,30 @@ def test_the_supervised_stop_is_graceful_on_both_platforms(monkeypatch, osname):
     else:
         assert calls == [("kill", _signal.SIGTERM)]
         assert us.restart_requested() is False, "POSIX restarts by signal death; it records no Windows intent"
+
+
+def test_a_REFUSED_check_still_reports_the_installed_version(tmp_path, monkeypatch):
+    """1464 (VM-TAHOE-FMS26): a refresh Check that the privileged updater refused with
+    `not_fast_forward` returned `current_version: null`, so the page could not say what is
+    installed. The refusal and its reason stay; Apply stays blocked; the version is reported."""
+    import corpusfm
+
+    repo = tmp_path / "src"
+    (repo / ".git").mkdir(parents=True)
+    _installed(monkeypatch)
+    _no_fetch_allowed(monkeypatch, repo)
+    monkeypatch.setattr(corpusfm, "__version__", "0.4321")
+    monkeypatch.setattr(us, "_trigger_privileged_update", lambda **_k: us.ApplyResult(
+        False, "not_fast_forward", 409, message="origin/main is not a fast-forward"))
+
+    res = us.check(refresh=True)
+
+    assert res.current_version == "0.4321"
+    assert not res.checked and res.error_class == "not_fast_forward"
+    assert not res.apply_allowed and not res.update_available
+    assert res.to_public_dict()["current_version"] == "0.4321"
+
+    _installed(monkeypatch, updater_state=us.PRIVILEGED_ABSENT)
+    refused = us.check()
+    assert refused.error_class == "privileged_updater_unavailable"
+    assert refused.current_version == "0.4321"
