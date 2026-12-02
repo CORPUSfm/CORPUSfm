@@ -71,8 +71,10 @@
       // task via /api/generate/status, resolving every terminal — done → navigate, error → message,
       // not_found (restart-evicted) → "no longer available". This is the honest exception the mandate asks
       // be REPORTED rather than silently exempted; the ISV preflight (same context) IS feed-owned.
-      window.cfmTrackInTab = function (w, taskId) {
+      window.cfmTrackInTab = function (w, taskId, action) {
         if (!w || !taskId) return;
+        var label = action === "explore" ? "Building the Explorer…"
+          : action === "diff" ? "Building the diff…" : "Generating…";
         // Absolute URLs baked from the OPENER's origin — the tab is about:blank, whose
         // base URL/origin inheritance is unreliable for resolving root-relative paths.
         var origin = window.location.origin;
@@ -88,7 +90,7 @@
           + '@keyframes cfmr{to{transform:rotate(360deg)}}.sub{color:#8b92a5;font-size:12px}'
           + '</style></head><body>'
           + '<div class="sp" id="sp"></div>'
-          + '<div id="m">Building the Explorer…</div>'
+          + '<div id="m">' + label + '</div>'
           + '<div class="sub" id="t">Large schemas can take a minute or two — keep this tab open.</div>'
           + '<script>(function(){var u=' + JSON.stringify(statusUrl) + ';var o=' + JSON.stringify(origin) + ';var t0=Date.now();'
           + 'var iv=setInterval(function(){var s=Math.round((Date.now()-t0)/1000);'

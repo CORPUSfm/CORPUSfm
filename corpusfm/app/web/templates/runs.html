@@ -255,7 +255,7 @@ function runsPage() {
         });
         const j = await this._json(g);
         if (!g.ok || !j || j.error || !j.task_id) { fail(this._refusal(g, j, 'This could not be started. Try again.')); return; }
-        window.cfmTrackInTab(pending, j.task_id);
+        window.cfmTrackInTab(pending, j.task_id, action);
       } catch (_) { fail('Could not reach CORPUSfm. Try again.'); }
     },
 

@@ -848,7 +848,7 @@ function patchWorkspace() {
         });
         const d = await r.json();
         if (d.error) { this.diffError = d.error; window.cfmResolvePending(pending, null, d.error); return; }
-        window.cfmTrackInTab(pending, d.task_id);
+        window.cfmTrackInTab(pending, d.task_id, 'diff');
       } catch(e) {
         this.diffError = String(e);
         window.cfmResolvePending(pending, null, String(e));

@@ -32,6 +32,7 @@ from corpusfm.core.assets import SECTION as _ASSET_SECTION
 from corpusfm.core.assets import asset_identity_from_xml, asset_metadata
 from corpusfm.core.assets import summary_lines as asset_summary_lines
 from corpusfm.extensions.export import asset_usage as _asset_usage
+from corpusfm.extensions.export import occurrence_usage as _occurrence_usage
 from corpusfm.extensions.export import theme_usage as _theme_usage
 from corpusfm.core.filenames import ensure_fmp12
 from corpusfm.core.occurrence_titles import artifact_occurrence_titles
@@ -961,6 +962,12 @@ _XREF_DISPATCH: dict[tuple, tuple] = {
     # Layout theme (packet 1478): derived at export from the layout's own reference, exact UUID/id only.
     ("LayoutCatalog", "LayoutTheme", "from"):            ("uses_theme", "Uses theme"),
     ("ThemeCatalog", "LayoutTheme", "to"):               ("used_by_layouts", "Used by layouts"),
+    # Script ↔ table occurrence. Field use is derived at export from the steps' own field operands
+    # (occurrence_usage.py); navigation is the stored edge. A pair can be in both.
+    ("ScriptCatalog", "ScriptFieldTO", "from"):          ("uses_tos", "Uses table occurrences"),
+    ("TableOccurrenceCatalog", "ScriptFieldTO", "to"):   ("used_in_scripts", "Used in scripts"),
+    ("ScriptCatalog", "ScriptNavigateTO", "from"):       ("navigates_to_tos", "Navigates to table occurrences"),
+    ("TableOccurrenceCatalog", "ScriptNavigateTO", "to"): ("navigated_to_by_scripts", "Navigated to by scripts"),
 }
 
 #: Groups whose entries are reference SITES, not objects: two objects on one layout using one asset
@@ -974,7 +981,6 @@ _XREF_HIDDEN: dict[tuple, str] = {
     ("ScriptCatalog", "SQLQuery", "from"):          "SQL table refs surfaced via workflows/evidence, not the object panel",
     ("ScriptCatalog", "DynamicDispatch", "from"):   "dynamic dispatch is an honest-limit note with no resolved target to link",
     ("ScriptCatalog", "ScriptNavigate", "from"):    "surfaced on the destination layout as 'Opened by scripts'",
-    ("ScriptCatalog", "ScriptNavigateTO", "from"):  "TO navigation surfaced via structural shortcuts / workflows",
     ("LayoutCatalog", "LayoutNavigateTO", "from"):  "a navigation destination TO is a graph/evidence edge; the panel shows the layout's own context TO",
     ("TableOccurrenceCatalog", "LayoutNavigateTO", "to"): "the inverse of a hidden edge; the TO panel lists the layouts that SHOW its records",
     ("ScriptCatalog", "TriggerCascade", "from"):    "trigger cascade surfaced via workflows",
@@ -992,7 +998,6 @@ _XREF_HIDDEN: dict[tuple, str] = {
     # they reach the TO object, never the relationship object. The relationship's two-way emission
     # means each neighbour appears once as 'from' (surfaced above) and once as 'to' (its mirror).
     ("TableOccurrenceCatalog", "RelationshipTO", "to"):  "reciprocal duplicate of the surfaced adjacency",
-    ("TableOccurrenceCatalog", "ScriptNavigateTO", "to"): "Go to Related Record navigation surfaced via evidence",
 }
 
 
@@ -1431,7 +1436,7 @@ def _build_sections_from_artifact(artifact: "Artifact", *, _catalogs=None) -> di
             continue
         _from_idx[_r.from_id].append(_r)
         _to_idx[_r.to].append(_r)
-    for _r in _usage.edges + _theme_usage.compute(artifact):
+    for _r in _usage.edges + _theme_usage.compute(artifact) + _occurrence_usage.compute(artifact):
         _from_idx[_r.from_id].append(_r)
         _to_idx[_r.to].append(_r)
 

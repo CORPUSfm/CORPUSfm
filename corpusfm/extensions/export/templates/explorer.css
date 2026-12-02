@@ -288,6 +288,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,.sr-item:focus-visible,
   padding:.75rem;overflow-y:auto;border-right:1px solid var(--border);background:var(--surface)}
 .xref-panel-hdr{font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;
   color:var(--text-dim);margin-bottom:.75rem;padding-bottom:.4rem;border-bottom:1px solid var(--border)}
+.xref-scope{margin:0 0 .8rem;color:var(--text-dim);font-size:.72rem;line-height:1.4}
 .xref-group{margin-bottom:.8rem}
 .xref-group h4{color:var(--text-dim);font-weight:600;font-size:.72rem;text-transform:uppercase;
   letter-spacing:.05em;margin-bottom:.3rem;cursor:pointer;-webkit-user-select:none;user-select:none}

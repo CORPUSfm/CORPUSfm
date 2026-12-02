@@ -446,6 +446,7 @@
       <!-- XRef panel -->
       <div id="detail-xref" x-show="hasXRef && xrefOpen">
         <div class="xref-panel-hdr" x-text="currentDisplayName + ' · References'"></div>
+        <p class="xref-scope" x-show="xrefScopeNote" x-text="xrefScopeNote"></p>
         <template x-if="currentXRef.calls?.length">
           <div class="xref-group">
             <h4 @click="toggleXRef('calls')" x-text="(isXRefCollapsed('calls')?'▶ ':'▼ ')+'Calls'"></h4>
@@ -482,6 +483,26 @@
             </div>
           </div>
         </template>
+        <template x-if="currentXRef.uses_tos?.length">
+          <div class="xref-group">
+            <h4 @click="toggleXRef('uses_tos')" x-text="(isXRefCollapsed('uses_tos')?'▶ ':'▼ ')+'Uses table occurrences'"></h4>
+            <div x-show="!isXRefCollapsed('uses_tos')">
+              <template x-for="t in currentXRef.uses_tos" :key="xrefKey(t)">
+                <a class="xref-link" href="#" @click.prevent="navigateXRef('TableOccurrenceCatalog',t)" x-text="xrefName(t)"></a>
+              </template>
+            </div>
+          </div>
+        </template>
+        <template x-if="currentXRef.navigates_to_tos?.length">
+          <div class="xref-group">
+            <h4 @click="toggleXRef('navigates_to_tos')" x-text="(isXRefCollapsed('navigates_to_tos')?'▶ ':'▼ ')+'Navigates to table occurrences'"></h4>
+            <div x-show="!isXRefCollapsed('navigates_to_tos')">
+              <template x-for="t in currentXRef.navigates_to_tos" :key="xrefKey(t)">
+                <a class="xref-link" href="#" @click.prevent="navigateXRef('TableOccurrenceCatalog',t)" x-text="xrefName(t)"></a>
+              </template>
+            </div>
+          </div>
+        </template>
         <template x-if="currentXRef.uses_value_lists?.length">
           <div class="xref-group">
             <h4 @click="toggleXRef('uses_value_lists')" x-text="(isXRefCollapsed('uses_value_lists')?'▶ ':'▼ ')+'Uses value lists'"></h4>
@@ -497,6 +518,16 @@
             <h4 @click="toggleXRef('used_in_scripts')" x-text="(isXRefCollapsed('used_in_scripts')?'▶ ':'▼ ')+'Used in scripts'"></h4>
             <div x-show="!isXRefCollapsed('used_in_scripts')">
               <template x-for="s in currentXRef.used_in_scripts" :key="xrefKey(s)">
+                <a class="xref-link" href="#" @click.prevent="navigateXRef('ScriptCatalog',s)" x-text="xrefName(s)"></a>
+              </template>
+            </div>
+          </div>
+        </template>
+        <template x-if="currentXRef.navigated_to_by_scripts?.length">
+          <div class="xref-group">
+            <h4 @click="toggleXRef('navigated_to_by_scripts')" x-text="(isXRefCollapsed('navigated_to_by_scripts')?'▶ ':'▼ ')+'Navigated to by scripts'"></h4>
+            <div x-show="!isXRefCollapsed('navigated_to_by_scripts')">
+              <template x-for="s in currentXRef.navigated_to_by_scripts" :key="xrefKey(s)">
                 <a class="xref-link" href="#" @click.prevent="navigateXRef('ScriptCatalog',s)" x-text="xrefName(s)"></a>
               </template>
             </div>
@@ -2432,6 +2463,17 @@ document.addEventListener('alpine:init', () => {
         table_occurrences: 'Table occurrences',
         base_tables: 'Base tables',
       })[key] || key;
+    },
+    // What the script ↔ table occurrence groups cover. Shown with or without entries: a missing group
+    // is the case most easily misread as "unused".
+    get xrefScopeNote() {
+      if (this.currentSection === 'TableOccurrenceCatalog')
+        return 'Script lists cover structural references in script steps, including disabled steps. '
+          + 'Use in calculation text is not included, so an empty list does not mean this occurrence is unused.';
+      if (this.currentSection === 'ScriptCatalog')
+        return 'Table occurrence lists cover structural references in this script\'s steps, including disabled '
+          + 'steps. Occurrences named only in calculation text are not included.';
+      return '';
     },
     get hasXRef() {
       const x = this.currentXRef;

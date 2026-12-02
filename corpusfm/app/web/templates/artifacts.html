@@ -1495,7 +1495,7 @@ function libraryPage() {
         });
         const d = await r.json();
         if (d.error) { this.taskError = d.error; window.cfmResolvePending(pending, null, d.error); return; }
-        window.cfmTrackInTab(pending, d.task_id);
+        window.cfmTrackInTab(pending, d.task_id, 'explore');
       } catch (err) { this.taskError = String(err); window.cfmResolvePending(pending, null, String(err)); }
     },
     async reDiff(d) {
@@ -1509,7 +1509,7 @@ function libraryPage() {
         });
         const data = await r.json();
         if (data.error) { this.taskError = data.error; window.cfmResolvePending(pending, null, data.error); return; }
-        window.cfmTrackInTab(pending, data.task_id);
+        window.cfmTrackInTab(pending, data.task_id, 'diff');
       } catch (err) { this.taskError = String(err); window.cfmResolvePending(pending, null, String(err)); }
     },
     // A record from before modes existed paired by name; it says so rather than passing as new.
@@ -1616,7 +1616,7 @@ function libraryPage() {
         });
         const d = await resp.json();
         if (d.error) { this.taskError = d.error; window.cfmResolvePending(pending, null, d.error); return; }
-        window.cfmTrackInTab(pending, d.task_id);
+        window.cfmTrackInTab(pending, d.task_id, 'explore');
       } catch (e) { this.taskError = String(e); window.cfmResolvePending(pending, null, String(e)); }
     },
 
@@ -1634,7 +1634,7 @@ function libraryPage() {
         });
         const d = await resp.json();
         if (d.error) { this.taskError = d.error; window.cfmResolvePending(pending, null, d.error); return; }
-        window.cfmTrackInTab(pending, d.task_id);
+        window.cfmTrackInTab(pending, d.task_id, 'diff');
       } catch (e) { this.taskError = String(e); window.cfmResolvePending(pending, null, String(e)); }
     },
 
@@ -2757,7 +2757,7 @@ function libraryPage() {
         });
         const d = await r.json();
         if (d.error) { this.taskError = d.error; window.cfmResolvePending(pending, null, d.error); return; }
-        window.cfmTrackInTab(pending, d.task_id);
+        window.cfmTrackInTab(pending, d.task_id, 'explore');
       } catch (e) { this.taskError = String(e); window.cfmResolvePending(pending, null, String(e)); }
     },
 

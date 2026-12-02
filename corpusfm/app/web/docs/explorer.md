@@ -118,6 +118,13 @@ it calls, the scripts and triggers that call it, and the fields it touches. A fi
 scripts, layouts, value lists, and calculations that reference it. This is how you trace impact
 before changing anything.
 
+A script also shows **Uses table occurrences** (the occurrences its steps' fields belong to) and
+**Navigates to table occurrences** (its Go to Related Record steps). An occurrence shows the same from its
+side, as **Used in scripts** and **Navigated to by scripts**. These lists cover structural references in
+script steps, including disabled steps. An occurrence named only in calculation text is not listed, even
+though **Uses fields** can show the field, so an empty list does not mean the occurrence is unused.
+Generate a new Explorer to see them; older artifacts do not need re-ingesting.
+
 ## Asset Catalog
 
 **Asset Catalog** lists the images embedded in the file — layout graphics and button icons — one
