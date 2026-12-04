@@ -1,7 +1,7 @@
 {
   "files": {
     ".github/workflows/pages.yml": "31f62232ab0810cf872acdbadcfd37f3836ebe437d743b3d6235dca691587300",
-    ".github/workflows/sign-windows-release.yml": "62bc2f8d8b54180d9cb8eefa9a358656eddc29fcebb12249309287bffb7cb85f",
+    ".github/workflows/sign-windows-release.yml": "402fd6ea520a78388636bff00b0481b9840079bfd48f6260655b635108cbaae2",
     ".github/workflows/verify.yml": "8c0d7fde6eac9390c4efea40f92b81540f96ebe811be2b4de7c95739df5abb8f",
     ".gitignore": "1a09416e550bde1139054ee0d34da80c75c6478bfb3c97e922834c50e2bd6a19",
     "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
@@ -3592,7 +3592,7 @@
   "release_build": 3564,
   "schema_version": 2,
   "source_commits": {
-    "application": "efa103cd2bfda72cd8fdce273086f30235d00b9d",
+    "application": "3ba64fbf4a50579233e1e7894d33b664ffd3a7fb",
     "installer": "c445a2397fd016cbd391f0966ed370c3517c177d"
   }
 }

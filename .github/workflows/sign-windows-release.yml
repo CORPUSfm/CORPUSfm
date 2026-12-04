@@ -227,18 +227,130 @@ jobs:
                          and p.parent != sign_dir)
           if stray:
               refuse(f"PowerShell outside the inventory: {stray}")
+          print("Inventory enforced: 11 occurrences, 10 streams, cfm-lib -> [2, 5]; record seal intact.")
+          PY
+          # The credential and identity scan. An ordinary file is scanned as raw bytes for the bare
+          # markers. A Git bundle's pack is zlib-compressed, so its raw bytes can match a short marker by
+          # chance and hide real text; it is verified, decoded into a scratch repository, and every
+          # object of its history is scanned instead. Decoded history necessarily holds the product's own
+          # detectors (this file among them), which name the bare prefixes, so decoded objects are held
+          # to credential-SHAPED patterns plus the bare private name. Anything that cannot be verified or
+          # decoded refuses. Findings name the file or object id, never the matched text.
+          python3 - "$RUNNER_TEMP/candidate" <<'SCAN'
+          import os, re, subprocess, sys, tempfile
+          from pathlib import Path
 
+          def refuse(message):
+              print(f"  x {message}")
+              sys.exit(1)
+
+          # The private name is split so this file itself passes the projection's identity scan.
+          FORBIDDEN = (b"github_pat_", b"ghp_", b"private_" + b"filemaker_app")
+          CREDENTIAL_NAMES = {".git-pat", ".git-pat-helper", ".git-credentials"}
+          BUNDLE_MAGIC = (b"# v2 git bundle\n", b"# v3 git bundle\n")
+
+          CREDENTIAL_SHAPES = re.compile(rb"github_pat_[A-Za-z0-9_]{30,}|gh[pousr]_[A-Za-z0-9]{30,}", re.IGNORECASE)
+          PRIVATE_NAME = b"private_" + b"filemaker_app"
+
+          def forbidden(data):
+              data = data.lower()
+              return any(marker in data for marker in FORBIDDEN)
+
+          def forbidden_decoded(data):
+              return PRIVATE_NAME in data.lower() or CREDENTIAL_SHAPES.search(data) is not None
+
+          def git_env():
+              env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+              env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_TERMINAL_PROMPT="0", LC_ALL="C")
+              return env
+
+          def git(repo, *args):
+              return subprocess.run(["git", "-C", str(repo), *args], env=git_env(), stdin=subprocess.DEVNULL,
+                                    capture_output=True, check=False)
+
+          def scan_bundle(path, label):
+              raw = path.read_bytes()
+              end = raw.find(b"\n\n")
+              if not raw.startswith(BUNDLE_MAGIC) or end < 0 or raw[end + 2:end + 6] != b"PACK":
+                  refuse(f"{label} is not a readable Git bundle")
+              header, pack = raw[:end + 1], raw[end + 2:]
+              if forbidden(header):
+                  refuse(f"credential or private identity text in the header of {label}")
+              lines = header.split(b"\n")[1:-1]
+              if any(line.startswith(b"-") for line in lines):
+                  refuse(f"{label} names prerequisite commits, so its whole history cannot be decoded")
+              # A capability such as @filter makes a partial bundle whose missing objects fsck tolerates.
+              if any(line.startswith(b"@") and line != b"@object-format=sha1" for line in lines):
+                  refuse(f"{label} declares a capability other than SHA-1 objects, so it may not be whole")
+              heads = [line.split(b" ", 1) for line in lines if not line.startswith(b"@")]
+              if not heads or any(len(h) != 2 or not h[1].startswith(b"refs/") for h in heads):
+                  refuse(f"{label} does not name its heads as refs")
+              if len(pack) < 12 or pack[4:8] not in (b"\0\0\0\2", b"\0\0\0\3"):
+                  refuse(f"{label} does not carry a readable pack")
+              packed = int.from_bytes(pack[8:12], "big")
+              with tempfile.TemporaryDirectory() as scratch:
+                  repo = Path(scratch) / "decode.git"
+                  if git(scratch, "init", "--quiet", "--bare", str(repo)).returncode:
+                      refuse(f"could not create a scratch repository to decode {label}")
+                  if git(repo, "bundle", "verify", "--quiet", str(path)).returncode:
+                      refuse(f"{label} failed git bundle verify")
+                  if git(repo, "-c", "fetch.fsckObjects=true", "fetch", "--quiet", "--no-tags",
+                         "--no-write-fetch-head", str(path), "+refs/*:refs/decoded/*").returncode:
+                      refuse(f"{label} could not be decoded")
+                  for oid, _ in heads:
+                      if git(repo, "cat-file", "-e", oid.decode("ascii", "replace")).returncode:
+                          refuse(f"{label} did not decode a head it names")
+                  if git(repo, "fsck", "--full", "--no-dangling", "--no-progress").returncode:
+                      refuse(f"{label} decoded into a repository that fails git fsck")
+                  proc = subprocess.Popen(["git", "-C", str(repo), "cat-file", "--batch-all-objects", "--batch"],
+                                          env=git_env(), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                          stderr=subprocess.DEVNULL)
+                  decoded, findings = 0, []
+                  while True:
+                      line = proc.stdout.readline()
+                      if not line:
+                          break
+                      fields = line.split()
+                      if len(fields) != 3 or not fields[2].isdigit():
+                          proc.kill()
+                          refuse(f"{label} has an object that could not be decoded")
+                      size = int(fields[2])
+                      body = proc.stdout.read(size)
+                      if len(body) != size or proc.stdout.read(1) != b"\n":
+                          proc.kill()
+                          refuse(f"{label} has an object that could not be read in full")
+                      decoded += 1
+                      if forbidden_decoded(body):
+                          findings.append(fields[0].decode("ascii"))
+                  if proc.wait() != 0:
+                      refuse(f"{label} could not be enumerated")
+              if decoded != packed:
+                  refuse(f"{label} decoded {decoded} objects, but its pack declares {packed}")
+              if findings:
+                  refuse(f"credential or private identity text in {len(findings)} decoded object(s) of {label}: "
+                         + ", ".join(sorted(findings)))
+              return decoded
+
+          candidate = Path(sys.argv[1])
+          bundles = []
           for path in sorted(candidate.rglob("*")):
               if not path.is_file():
                   continue
-              if path.name in {".git-pat", ".git-pat-helper", ".git-credentials"}:
-                  refuse(f"credential artifact in the candidate: {path}")
-              data = path.read_bytes().lower()
-              # The private name is split so this file itself passes the projection's identity scan.
-              if b"github_pat_" in data or b"ghp_" in data or (b"private_" + b"filemaker_app") in data:
-                  refuse(f"credential or private identity text in {path.relative_to(candidate)}")
-          print("Inventory enforced: 11 occurrences, 10 streams, cfm-lib -> [2, 5]; record seal intact.")
-          PY
+              label = path.relative_to(candidate).as_posix()
+              encoded = label.encode("utf-8", "surrogateescape")
+              if forbidden(encoded) or forbidden_decoded(encoded):
+                  refuse("a candidate path carries credential or private identity text")
+              if path.name in CREDENTIAL_NAMES:
+                  refuse(f"credential artifact in the candidate: {label}")
+              with path.open("rb") as handle:
+                  start = handle.read(len(BUNDLE_MAGIC[0]))
+              if path.suffix == ".bundle" or start in BUNDLE_MAGIC:
+                  bundles.append((label, scan_bundle(path, label)))
+              elif forbidden(path.read_bytes()):
+                  refuse(f"credential or private identity text in {label}")
+          print("Credential scan passed; decoded bundle objects: "
+                + (", ".join(f"{label} {count}" for label, count in bundles) or "none") + ".")
+          SCAN
           digest="$(sha256sum "$RUNNER_TEMP/candidate/windows-signing-inventory.json" | cut -d ' ' -f 1)"
           [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo '  x could not digest the enforced inventory'; exit 1; }
           echo "inventory_sha256=$digest" >> "$GITHUB_OUTPUT"
