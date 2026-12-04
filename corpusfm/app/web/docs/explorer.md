@@ -125,6 +125,27 @@ script steps, including disabled steps. An occurrence named only in calculation 
 though **Uses fields** can show the field, so an empty list does not mean the occurrence is unused.
 Generate a new Explorer to see them; older artifacts do not need re-ingesting.
 
+Other objects list the objects they name in the file's own design, in both directions:
+
+- A **table occurrence** lists the relationships it belongs to and the value lists that draw on it. An
+  occurrence from another file links to its **external data source**, never to a base table of this file,
+  even one with the same name.
+- A **value list** lists its source fields and occurrences; each field lists the value lists it feeds.
+- An **external data source** lists the occurrences and scripts that use it.
+- A **privilege set** lists its accounts, extended privileges and the scripts that name it (Add Account).
+  A privilege set with custom access lists also shows each grant exactly as the file records it — record,
+  field, layout, script and value-list access — and each of those objects lists the grant under
+  **Privilege set access**. These are the recorded settings, not effective permissions: objects the list
+  does not name, limited-access calculations, other privilege sets and extended privileges are not
+  evaluated. Grants on script or layout folders and separator lines are listed one by one, as text,
+  under **Folder and separator grants**.
+- **Custom Menu Sets** has its own section: each set lists its menus, the layouts that use it and the
+  scripts that install it.
+
+A reference the export names but does not identify — for example a menu set or privilege set that no
+longer exists — appears under **Not linked** with the reason, and is never linked to an object of the
+same name. These lists cover structural references only; calculation text is not read.
+
 ## Asset Catalog
 
 **Asset Catalog** lists the images embedded in the file — layout graphics and button icons — one

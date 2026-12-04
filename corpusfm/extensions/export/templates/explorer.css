@@ -297,6 +297,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,.sr-item:focus-visible,
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .xref-link:hover{text-decoration:underline}
 .xref-none{color:var(--text-muted)}
+.struct-noref.ref-unresolved{white-space:normal;overflow-wrap:anywhere}
 .struct-noref{display:block;padding:.1rem 0;cursor:default;font-style:italic;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #search-panel{flex:1;overflow-y:auto;padding:1rem}

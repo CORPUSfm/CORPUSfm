@@ -69,7 +69,7 @@
     "corpusfm/app/web/docs/artifacts-catalog.md": "f176978f5dff69a92f30311a12a6d2d6db2ddfc0320a65088996670a9622995a",
     "corpusfm/app/web/docs/choose-schema-import-path.md": "af677bdf60b97f8316370ea3883563f3b390ea6072ea4a91bfcd0d46516f54d9",
     "corpusfm/app/web/docs/diff.md": "106e58d9fb207d7fd347fb977e37224c73f7561b2508cc64c76ba72d1927578f",
-    "corpusfm/app/web/docs/explorer.md": "50a4cebe49c9cc8c084ea2bc22f940b4bf605fa83198fb91eecc174eff04330c",
+    "corpusfm/app/web/docs/explorer.md": "fc479ab6354723dd9a7d7c05a8028a691fd2fc41f5856ba507bc8edc3c95d31a",
     "corpusfm/app/web/docs/file-materialization.md": "4c8fc39d1c1ac4cfe5eca3b6b9fdbd15eaccebc12147db600b0a81f486f0382a",
     "corpusfm/app/web/docs/git-export.md": "6d6cb318389c6cddfd95b359ef14eb121c311ede5ef84549203cd34ebdfdc6a5",
     "corpusfm/app/web/docs/importing.md": "82420e0bb5d63002ddd09c71c45c865e33259a1f84e1495e4b87ffe1b8981c4a",
@@ -289,20 +289,21 @@
     "corpusfm/extensions/export/contracts.py": "44586b983070d0bcaacaf522bdbc1576ebbe79e855f4bcb0a0586380530e607c",
     "corpusfm/extensions/export/coverage_gate.py": "7b68c756322b0b1bba21fa164c5ba1c9303ad76039d1a2a988ba8f3ae8630b7b",
     "corpusfm/extensions/export/diff.py": "3b10771fba3f06d30971b03d22c1e97e0f62603e46a953f6f98a52ee47131eb6",
-    "corpusfm/extensions/export/explorer.py": "69a7d1917d947a2abe90ff3279855fa69f9e4db579fbdc0646e75c544c33b446",
+    "corpusfm/extensions/export/explorer.py": "70b65978f92e2bb4522cc38ff5725eefb13ce8d6735d0d8f464cad20c4091a8d",
     "corpusfm/extensions/export/occurrence_usage.py": "2c30c64b1f434e39bfeafc55c3574a11b86920946e17e881bcc910a4a955a159",
     "corpusfm/extensions/export/patch_build.py": "9502148150791b790e8e3279a0384cadaa196e7ba83f856240eaf1437896f1e2",
     "corpusfm/extensions/export/patch_capabilities.yaml": "493bb4ee47af57ed23469495e23fbece29c8fd2d8ca25530ee1b3f1432040600",
     "corpusfm/extensions/export/patch_coherence.py": "16122822f897fefafd3e9fcc13b82e2a67afd4b1643194fc5f0a2398b1ba1637",
     "corpusfm/extensions/export/patch_simulate.py": "1ec9030687cf72cb02b3e692d49d3b568785f967df009efba1646bdbe83ff98d",
     "corpusfm/extensions/export/patch_verify.py": "9642a6cd23801ad9f9e1cc1229da689ad7c5f4530abc66fa560337d6f72b2df7",
+    "corpusfm/extensions/export/reference_usage.py": "2ad73240e188d04bb1f693965457b33db13af1c3375ce2c6e010447b3169c260",
     "corpusfm/extensions/export/resources/cfm_delete_from_documents.xml": "be2ea725a750f9ae2b889249c58e72c44d4a90310887e690549d33655a2a4a9b",
     "corpusfm/extensions/export/resources/cfm_save_to_documents.xml": "50dda13d06c4f677e06582b249b5db313fa12079be5e5df19335ad04deb7a65e",
     "corpusfm/extensions/export/script_embed.py": "27024d911f981fbe1991693b668d425f17cad7453242092920e1efd3ee8c7478",
     "corpusfm/extensions/export/statistics.py": "a698d4d67c81d90f7eab1a9a266108e4a3d3895eae489cc4da972c2976237f32",
     "corpusfm/extensions/export/syntax_palettes.py": "d0109a0eee6c32a9720da40929a6c89c9501a059c93f9d1c475859cf8f58032b",
-    "corpusfm/extensions/export/templates/explorer.css": "20c60a35e4d5370b234bb7b293846a3ff9ec126050ad980cbd92372f5190b7d5",
-    "corpusfm/extensions/export/templates/explorer.html": "a3fb4526f79d5d8ff4f29ca9bf37f12870203c6789801f2dfc2fb785a81b5b24",
+    "corpusfm/extensions/export/templates/explorer.css": "f870bb77f72c06b25506ef899fed740863cb6845222d670212f18796055632ba",
+    "corpusfm/extensions/export/templates/explorer.html": "0b308182cbf71ed397a5250db5f71b309d8d7e41d128cedb3debaa91bce48243",
     "corpusfm/extensions/export/templates/explorer_graph.js": "13b6ef61d8ab5addb625af28086e9a1b3a25405abd2b3c323e2383232d6469a2",
     "corpusfm/extensions/export/templates/explorer_highlight.js": "8121d8b9bee1790e6e519ea594f622480f5cdf4fe9b81fe4a73c0b0eae0c992f",
     "corpusfm/extensions/export/templates/explorer_layout.js": "302f6c6ca87bb609c737cfecce88e5ccbcc34f4b82edec9027e306b9756ab221",
@@ -397,7 +398,7 @@
     "corpusfm/mcp/__main__.py": "ae126d789c035a402ceba0d3ca14ab4d134ae5a261d94cc63a37274c6d822620",
     "corpusfm/mcp/oauth_provider.py": "c5a5238edb8aca822593d6b95cba08ef290b75795065eaa434670156123c5df7",
     "corpusfm/mcp/perspectives.py": "9e61506dc599288a471ae3618dc7f2b0c5acab04df34078884e860db8270bc96",
-    "corpusfm/mcp/server.py": "b26aac1dbd6c5c3d9451da172647076d2727f295c0442817729b1fc1ad6810e5",
+    "corpusfm/mcp/server.py": "a3be1fe7a1357d72bf8f5f90595c384e0d886ba7fda8629b004930ead801e37a",
     "corpusfm/mcp/work_tools.py": "c63b7312714465a44640efd71bdb81c4497e65464ee3441fbbbee211f14e301d",
     "corpusfm/runtime/__init__.py": "784a4844bb15a4559b49addd60f584fca7d9fa94f57633d38bc0969f161e8dcf",
     "corpusfm/runtime/compose.py": "06d8f8d235316e076d2c93f12370399a00eb589710b6f82e5481c3c570f521ba",
@@ -587,7 +588,7 @@
     "public/screenshots/artifacts.png": "bcc9e7b2a05971108e3f6aca1cc1d389dccd769eda72cbd50f2911703a66ea93",
     "public/screenshots/diff.png": "8cd8b63850650eac2e63867db53d63216a06bd24210863e7745c911709c221d6",
     "public/screenshots/explorer.png": "7bc18c39f10d81748c0679a7169a4679e60d6a423abb0f2df5e6f55014f1d679",
-    "release-build.txt": "6eb738a5709df968bbcc3b6d516b1bad65ba0d3c600400768449e0775b7049d4",
+    "release-build.txt": "4ada3e48956e5f9a2a7e51b0d9a4d05299fc64001578ad61e8289dd07c91fa9d",
     "requirements.txt": "6d8ed7ae90e656fdaed063028156a968c201c27697d2cf0729d44469fcc63165",
     "scripts/_release_gate_live.py": "b3f67885c60997915b5ef461540c861eaad38c3d54e335fa815199c90b596d07",
     "scripts/generate-docs.mjs": "96f9fa72384472095a217ee27967ce7b9c50623c2c118c6498e3e12559955971",
@@ -1899,6 +1900,10 @@
     "corpusfm/extensions/export/patch_verify.py": {
       "class": "exact-copy",
       "owner": "application:corpusfm/extensions/export/patch_verify.py"
+    },
+    "corpusfm/extensions/export/reference_usage.py": {
+      "class": "exact-copy",
+      "owner": "application:corpusfm/extensions/export/reference_usage.py"
     },
     "corpusfm/extensions/export/resources/cfm_delete_from_documents.xml": {
       "class": "exact-copy",
@@ -3594,10 +3599,10 @@
     "profile_sha256": "cb1ee68e03c7f88246d793492b0af7ba41bdf5c5cb978031a66fecf2be85a4b0",
     "profile_version": 1
   },
-  "release_build": 3564,
+  "release_build": 3565,
   "schema_version": 2,
   "source_commits": {
-    "application": "64ab8409aa6188be3d18430ad381dc7b288b3375",
+    "application": "a200e005663b7df4ab5c2bbfe74ce9f499b93fb2",
     "installer": "c445a2397fd016cbd391f0966ed370c3517c177d"
   }
 }

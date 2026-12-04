@@ -1360,6 +1360,12 @@ def get_security_reach(artifact_path: str, archive_dir: str = None) -> str:
     Observed from the schema; not a verdict on whether the access is correct or safe. Addon
     exports omit security catalogs by design, so this can legitimately be empty. Query-time
     only; nothing is written back.
+
+    A SUMMARY: at most 50 privilege sets, and only grants that reach an object (NoAccess entries,
+    field-level grants and grants whose target is not in the file are omitted). For one set's
+    complete recorded grants, list the sets with render_section(section_key="PrivilegeSetsCatalog",
+    names_only=True), then call get_raw_xml(section_key="PrivilegeSetsCatalog", item_name=<name, UUID
+    or id>, max_bytes=<large enough>) — it returns the set's exported XML unchanged.
     """
     from corpusfm.extensions.export.explorer import _build_security_from_artifact
     from corpusfm.mcp import perspectives

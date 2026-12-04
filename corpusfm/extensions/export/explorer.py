@@ -27,12 +27,20 @@ from corpusfm.core.compare_body import compare_body as _compare_body, context_fo
 
 #: Catalogs whose Explorer text is read from the retained source with the current renderer.
 _SOURCE_READ_SECTIONS = frozenset({"CustomMenuCatalog", "ThemeCatalog"})
+# Custom menu sets get an Explorer page so the references to them can be followed. Explorer-only:
+# Diff and the app keep SECTION_ORDER.
+_EXPLORER_SECTION_ORDER = [
+    *[e for e in SECTION_ORDER if e[0] <= "CustomMenuCatalog"],
+    ("CustomMenuSetCatalog", "Custom Menu Sets"),
+    *[e for e in SECTION_ORDER if e[0] > "CustomMenuCatalog"],
+]
 from corpusfm.core.assets import EDGE_TYPE as ASSET_EDGE
 from corpusfm.core.assets import SECTION as _ASSET_SECTION
 from corpusfm.core.assets import asset_identity_from_xml, asset_metadata
 from corpusfm.core.assets import summary_lines as asset_summary_lines
 from corpusfm.extensions.export import asset_usage as _asset_usage
 from corpusfm.extensions.export import occurrence_usage as _occurrence_usage
+from corpusfm.extensions.export import reference_usage as _reference_usage
 from corpusfm.extensions.export import theme_usage as _theme_usage
 from corpusfm.core.filenames import ensure_fmp12
 from corpusfm.core.occurrence_titles import artifact_occurrence_titles
@@ -875,6 +883,8 @@ _FIELD_XREF_SECTIONS: dict = {
     "LayoutCatalog":          "used_in_layouts",
     "RelationshipCatalog":    "used_in_relationships",
     "FieldsForTables":        "used_in_field_calcs",
+    "ValueListCatalog":       "used_in_value_lists",   # source fields, derived at export (reference_usage.py)
+    "PrivilegeSetsCatalog":   "privilege_access",      # field access grants, derived at export
 }
 
 
@@ -889,7 +899,10 @@ def _field_inbound_xref(records: list) -> dict:
         seen.add(r.from_id)
         key = _FIELD_XREF_SECTIONS.get(r.from_id.split("/", 1)[0])
         if key is not None:
-            buckets.setdefault(key, []).append({"id": r.from_id, "name": r.from_name})
+            entry = {"id": r.from_id, "name": r.from_name}
+            if key == "privilege_access" and getattr(r, "via", ""):
+                entry["via"] = r.via            # the grant as recorded
+            buckets.setdefault(key, []).append(entry)
     return buckets
 
 
@@ -968,6 +981,38 @@ _XREF_DISPATCH: dict[tuple, tuple] = {
     ("TableOccurrenceCatalog", "ScriptFieldTO", "to"):   ("used_in_scripts", "Used in scripts"),
     ("ScriptCatalog", "ScriptNavigateTO", "from"):       ("navigates_to_tos", "Navigates to table occurrences"),
     ("TableOccurrenceCatalog", "ScriptNavigateTO", "to"): ("navigated_to_by_scripts", "Navigated to by scripts"),
+    # Explicit references read from retained XML at export, by identity only (reference_usage.py).
+    ("ExternalDataSourceCatalog", "OccurrenceDataSource", "to"): ("used_by_tos", "Used by table occurrences"),
+    ("TableOccurrenceCatalog", "RelationshipSide", "to"):   ("in_relationships", "In relationships"),
+    ("ValueListCatalog", "ValueListField", "from"):         ("uses_fields", "Uses fields"),
+    ("ValueListCatalog", "ValueListTO", "from"):            ("uses_tos", "Uses table occurrences"),
+    ("TableOccurrenceCatalog", "ValueListTO", "to"):        ("used_in_value_lists", "Used in value lists"),
+    ("ValueListCatalog", "ValueListDataSource", "from"):    ("uses_data_sources", "Uses external data sources"),
+    ("ExternalDataSourceCatalog", "ValueListDataSource", "to"): ("used_in_value_lists", "Used in value lists"),
+    ("ScriptCatalog", "ScriptDataSource", "from"):          ("uses_data_sources", "Uses external data sources"),
+    ("ExternalDataSourceCatalog", "ScriptDataSource", "to"): ("used_in_scripts", "Used in scripts"),
+    ("ScriptCatalog", "ScriptPrivilegeSet", "from"):        ("uses_privilege_sets", "Uses privilege sets"),
+    ("PrivilegeSetsCatalog", "ScriptPrivilegeSet", "to"):   ("used_in_scripts", "Used in scripts"),
+    ("AccountsCatalog", "AccountPrivilege", "from"):        ("privilege_set", "Privilege set"),
+    ("PrivilegeSetsCatalog", "AccountPrivilege", "to"):     ("assigned_to_accounts", "Assigned to accounts"),
+    ("ExtendedPrivilegesCatalog", "ExtendedPrivilegeSet", "from"): ("enabled_for_privilege_sets", "Enabled for privilege sets"),
+    ("PrivilegeSetsCatalog", "ExtendedPrivilegeSet", "to"): ("extended_privileges", "Extended privileges"),
+    ("ScriptCatalog", "ScriptMenuSet", "from"):             ("installs_menu_sets", "Installs custom menu sets"),
+    ("CustomMenuSetCatalog", "ScriptMenuSet", "to"):        ("installed_by_scripts", "Installed by scripts"),
+    ("LayoutCatalog", "LayoutMenuSet", "from"):             ("uses_menu_set", "Uses custom menu set"),
+    ("CustomMenuSetCatalog", "LayoutMenuSet", "to"):        ("used_by_layouts", "Used by layouts"),
+    ("CustomMenuSetCatalog", "MenuSetMenu", "from"):        ("contains_menus", "Menus"),
+    ("CustomMenuCatalog", "MenuSetMenu", "to"):             ("in_menu_sets", "In custom menu sets"),
+    # Privilege-set access grants, as each custom list records them (`via` = the recorded values).
+    ("PrivilegeSetsCatalog", "PrivilegeGrantLayout", "from"):    ("grants_layouts", "Layout access"),
+    ("PrivilegeSetsCatalog", "PrivilegeGrantScript", "from"):    ("grants_scripts", "Script access"),
+    ("PrivilegeSetsCatalog", "PrivilegeGrantValueList", "from"): ("grants_value_lists", "Value list access"),
+    ("PrivilegeSetsCatalog", "PrivilegeGrantTable", "from"):     ("grants_tables", "Record access"),
+    ("PrivilegeSetsCatalog", "PrivilegeGrantField", "from"):     ("grants_fields", "Field access"),
+    ("LayoutCatalog", "PrivilegeGrantLayout", "to"):             ("privilege_access", "Privilege set access"),
+    ("ScriptCatalog", "PrivilegeGrantScript", "to"):             ("privilege_access", "Privilege set access"),
+    ("ValueListCatalog", "PrivilegeGrantValueList", "to"):       ("privilege_access", "Privilege set access"),
+    ("BaseTableCatalog", "PrivilegeGrantTable", "to"):           ("privilege_access", "Privilege set access"),
 }
 
 #: Groups whose entries are reference SITES, not objects: two objects on one layout using one asset
@@ -977,6 +1022,10 @@ _SITE_GROUPS = frozenset({"uses_assets", "used_by_layout_objects"})
 # Combinations that reach a handled object but are intentionally NOT shown in its xref panel,
 # each with the reason (usually: surfaced on another, more natural surface). Keeping them here —
 # rather than dropping them silently — is what lets the coverage guard prove nothing leaks.
+_PRIVILEGE_ACCESS_REASON = ("the stored summary edge drops NoAccess, field and unresolved grants; the panel shows "
+                            "the PrivilegeGrant* groups read from the privilege set's XML instead (MCP "
+                            "get_security_reach still reads these edges)")
+
 _XREF_HIDDEN: dict[tuple, str] = {
     ("ScriptCatalog", "SQLQuery", "from"):          "SQL table refs surfaced via workflows/evidence, not the object panel",
     ("ScriptCatalog", "DynamicDispatch", "from"):   "dynamic dispatch is an honest-limit note with no resolved target to link",
@@ -987,17 +1036,21 @@ _XREF_HIDDEN: dict[tuple, str] = {
     ("ScriptCatalog", "TriggerCascade", "to"):      "trigger cascade surfaced via workflows",
     ("ScriptCatalog", "LayoutScript", "to"):        "layout/button trigger surfaced via workflows",
     ("ScriptCatalog", "MenuScript", "to"):          "custom-menu trigger surfaced via workflows",
-    ("ScriptCatalog", "PrivilegeAccess", "to"):     "access surfaced on the security page",
+    ("ScriptCatalog", "PrivilegeAccess", "to"):     _PRIVILEGE_ACCESS_REASON,
     ("ScriptCatalog", "ScriptSort", "from"):        "value list used in a sort step surfaced on that value list",
-    ("CustomFunctionsCatalog", "PrivilegeAccess", "to"):         "access surfaced on the security page",
-    ("LayoutCatalog", "PrivilegeAccess", "to"):     "access surfaced on the security page",
-    ("ValueListCatalog", "PrivilegeAccess", "to"):  "access surfaced on the security page",
+    ("CustomFunctionsCatalog", "PrivilegeAccess", "to"):         _PRIVILEGE_ACCESS_REASON,
+    ("LayoutCatalog", "PrivilegeAccess", "to"):     _PRIVILEGE_ACCESS_REASON,
+    ("ValueListCatalog", "PrivilegeAccess", "to"):  _PRIVILEGE_ACCESS_REASON,
     ("RelationshipCatalog", "RelationshipJoin", "from"): "join fields surfaced via structural shortcuts",
     ("RelationshipCatalog", "RelationshipSort", "from"): "value list sort surfaced on that value list",
     # RelationshipTO edges connect two TableOccurrenceCatalog item ids (via = the relationship);
     # they reach the TO object, never the relationship object. The relationship's two-way emission
     # means each neighbour appears once as 'from' (surfaced above) and once as 'to' (its mirror).
     ("TableOccurrenceCatalog", "RelationshipTO", "to"):  "reciprocal duplicate of the surfaced adjacency",
+    ("PrivilegeSetsCatalog", "PrivilegeAccess", "from"): _PRIVILEGE_ACCESS_REASON,
+    ("BaseTableCatalog", "PrivilegeAccess", "to"):       _PRIVILEGE_ACCESS_REASON,
+    ("TableOccurrenceCatalog", "OccurrenceDataSource", "from"): "shown in the occurrence's Structure links",
+    ("RelationshipCatalog", "RelationshipSide", "from"): "shown in the relationship's Table occurrences links",
 }
 
 
@@ -1081,14 +1134,20 @@ def _aggregate_file_settings(sections: dict) -> None:
     sec["aliases"] = aliases
 
 
-def _inject_structural_shortcuts(sections: dict, artifact: "Artifact", name_map: dict) -> None:  # noqa: C901
-    """Bake one-way structural nav shortcuts onto TableOccurrence + Relationship items.
+def _inject_structural_shortcuts(sections: dict, artifact: "Artifact", name_map: dict,
+                                 refs: "_reference_usage.ReferenceUsage | None" = None) -> None:  # noqa: C901
+    """Bake one-way structural nav shortcuts onto TableOccurrence, BaseTable and Relationship items.
 
-    Resolves EVERY target in Python against the structures actually generated above
-    (the finished ``sections`` dict + the artifact items). A target that resolves bakes
-    a concrete clickable target (item id / field-folder key + its section); a target that
-    does NOT resolve bakes an INERT placeholder (``ok: False``, no target) — the template
+    Every target is resolved by IDENTITY (the catalog's UUID-else-id rule, via
+    ``reference_usage``), never by name, and then checked against the structures actually
+    generated above (the finished ``sections`` dict). A target that resolves bakes a concrete
+    clickable target (item id / field-folder key + its section); a target that does NOT
+    resolve bakes an INERT placeholder (``ok: False``, no target, a ``reason``) — the template
     emits no navigate binding for it, so a wrong target can never dead-link to a blank pane.
+
+    An external occurrence's base table and fields live in another file. They are never linked
+    to a local table or field, whatever their name; the occurrence links to its external data
+    source instead.
 
     Invariant (asserted in the tests): every ``ok: True`` link points at a real key in its
     section's ``item_data``; everything else is the placeholder.
@@ -1097,200 +1156,169 @@ def _inject_structural_shortcuts(sections: dict, artifact: "Artifact", name_map:
     rel_sec = sections.get("RelationshipCatalog")
     if not to_sec and not rel_sec:
         return
+    if refs is None:
+        refs = _reference_usage.compute(artifact)
 
     bt_sec  = sections.get("BaseTableCatalog")
     fld_sec = sections.get("FieldsForTables")
+    ds_sec  = sections.get("ExternalDataSourceCatalog")
+    items = artifact.items
+    occurrences = artifact_occurrence_titles(artifact)
+    fld_folder_keys = {k for k, d in (fld_sec or {}).get("item_data", {}).items()
+                       if k.startswith("_FLD_") and d.get("is_folder")}
 
-    # base-table name -> BaseTableCatalog item id (real generated keys)
-    bt_id_by_name: dict[str, str] = {}
-    if bt_sec:
-        for _iid, _d in bt_sec["item_data"].items():
-            if not _d.get("is_folder") and not _d.get("is_marker") and not _d.get("is_separator"):
-                bt_id_by_name.setdefault(_d.get("display_name", ""), _iid)
+    def _shown(sec, key) -> bool:
+        return bool(sec) and key in sec["item_data"]
 
-    # the synthetic field-folder keys that ACTUALLY exist (_FLD_<base table name>),
-    # plus (base table name, bare field name) -> field item id for match keys
-    fld_folder_keys: set[str] = set()
-    fld_id_by_table_field: dict[tuple, str] = {}
-    if fld_sec:
-        fld_data = fld_sec["item_data"]
-        for _k, _d in fld_data.items():
-            if _k.startswith("_FLD_") and _d.get("is_folder"):
-                fld_folder_keys.add(_k)
-        for _k in fld_sec.get("folder_children", {}):
-            if _k in fld_folder_keys:
-                tname = fld_data.get(_k, {}).get("display_name", "")
-                for _child in fld_sec["folder_children"][_k]:
-                    _cd = fld_data.get(_child, {})
-                    bare = (_cd.get("display_name") or "")
-                    if bare:
-                        fld_id_by_table_field.setdefault((tname, bare), _child)
+    def _name(item_id: str) -> str:
+        return items[item_id].name if item_id in items else item_id
 
-    # TO name -> (TO item id, base-table name) read off the real TO XML
-    to_id_by_name: dict[str, str] = {}
-    to_basetable_by_name: dict[str, str] = {}
-    for _item in artifact.items.values():
-        if _item.section != "TableOccurrenceCatalog" or _item.is_folder:
-            continue
-        if _item.attributes.get("isFolder") == "Marker":
-            continue
-        _toname = _item.name
-        to_id_by_name.setdefault(_toname, _item.item_id)
-        if _item.xml_sources:
-            try:
-                _te = ET.fromstring(_item.xml_sources[0].xml)
-                _bref = _te.find("BaseTableSourceReference/BaseTableReference")
-                if _bref is not None:
-                    _btn = _bref.get("name", "")
-                    if name_map:
-                        _btn = name_map.get(_btn, _btn)
-                    to_basetable_by_name[_toname] = _btn
-            except ET.ParseError:
-                pass
+    def _inert(kind: str, label: str, reason: str) -> dict:
+        return {"kind": kind, "label": label, "ok": False, "reason": reason}
 
-    def _resolve_name(raw: str) -> str:
-        return name_map.get(raw, raw) if name_map else raw
-
-    def _folder_link(base_table_name: str) -> dict:
-        key = f"_FLD_{base_table_name}"
+    def _folder_link(bt_id: str) -> dict:
+        tname = _name(bt_id)
+        key = f"_FLD_{tname}"
         if key in fld_folder_keys:
-            return {"kind": "fields", "label": f"Fields · {base_table_name}",
+            return {"kind": "fields", "label": f"Fields · {tname}",
                     "ok": True, "target": key, "section": "FieldsForTables"}
-        return {"kind": "fields", "label": f"Fields · {base_table_name}",
-                "ok": False, "reason": f"no field folder for base table “{base_table_name}” ({key})"}
+        return _inert("fields", f"Fields · {tname}", f"no field folder for base table “{tname}” ({key})")
 
-    def _basetable_link(base_table_name: str) -> dict:
-        iid = bt_id_by_name.get(base_table_name)
-        if iid:
-            return {"kind": "base_table", "label": f"Base table · {base_table_name}",
-                    "ok": True, "target": iid, "section": "BaseTableCatalog"}
-        return {"kind": "base_table", "label": f"Base table · {base_table_name}",
-                "ok": False, "reason": f"no BaseTableCatalog item named “{base_table_name}”"}
+    def _basetable_link(bt_id: str) -> dict:
+        label = f"Base table · {_name(bt_id)}"
+        if _shown(bt_sec, bt_id):
+            return {"kind": "base_table", "label": label, "ok": True, "target": bt_id,
+                    "section": "BaseTableCatalog"}
+        return _inert("base_table", label, "the base table is not shown in this Explorer")
 
-    def _to_link(to_name: str) -> dict:
-        iid = to_id_by_name.get(to_name)
-        if iid:
-            return {"kind": "table_occurrence", "label": f"Table occurrence · {to_name}",
-                    "ok": True, "target": iid, "section": "TableOccurrenceCatalog"}
-        return {"kind": "table_occurrence", "label": f"Table occurrence · {to_name}",
-                "ok": False, "reason": f"no TableOccurrenceCatalog item named “{to_name}”"}
+    def _to_link(to_id: str) -> dict:
+        label = f"Table occurrence · {_name(to_id)}"
+        if _shown(to_sec, to_id):
+            return {"kind": "table_occurrence", "label": label, "ok": True, "target": to_id,
+                    "section": "TableOccurrenceCatalog"}
+        return _inert("table_occurrence", label, "the table occurrence is not shown in this Explorer")
 
-    def _matchkey_link(to_name: str, field_name: str) -> dict:
-        label = f"{to_name}::{field_name}"
-        btn = to_basetable_by_name.get(to_name)
-        iid = fld_id_by_table_field.get((btn, field_name)) if btn else None
-        if iid:
-            return {"kind": "match_key", "label": label,
-                    "ok": True, "target": iid, "section": "FieldsForTables"}
-        reason = (f"no field “{field_name}” under base table “{btn}”"
-                  if btn else f"base table for occurrence “{to_name}” unknown")
-        return {"kind": "match_key", "label": label, "ok": False, "reason": reason}
+    def _ds_link(src) -> dict:
+        label = f"External data source · {src.data_source_name or '?'}"
+        if src.data_source and _shown(ds_sec, src.data_source):
+            return {"kind": "data_source", "label": label, "ok": True, "target": src.data_source,
+                    "section": "ExternalDataSourceCatalog"}
+        return _inert("data_source", label, src.reason or "the data source is not shown in this Explorer")
 
-    # ── #10 — Table occurrence → field folder + base table ───────────────────
-    _tos_by_basetable: dict[str, list[str]] = {}
+    def _table_links(to_label: str, src) -> tuple[list, list]:
+        """(field-folder links, base-table links) for one occurrence's source."""
+        if src is None:
+            reason = f"occurrence “{to_label}” has no resolvable base table"
+            return ([_inert("fields", f"Fields · {to_label}", reason)],
+                    [_inert("base_table", f"Base table · {to_label}", reason)])
+        if src.external:
+            where = src.data_source_name or "another file"
+            reason = (f"“{src.base_table_name or to_label}” is a table in external data source “{where}”, "
+                      "not a table in this file")
+            name = src.base_table_name or to_label
+            return ([_inert("fields", f"Fields · {name}", reason)],
+                    [_inert("base_table", f"Base table · {name}", reason)])
+        if src.base_table is None:
+            name = src.base_table_name or to_label
+            reason = f"base table “{name}” not resolved: {src.reason}"
+            return ([_inert("fields", f"Fields · {name}", reason)],
+                    [_inert("base_table", f"Base table · {name}", reason)])
+        return [_folder_link(src.base_table)], [_basetable_link(src.base_table)]
+
+    # ── #10 — Table occurrence → field folder + base table (local) or data source (external) ──
+    tos_by_basetable: dict[str, list[str]] = {}
     if to_sec:
-        for _item in artifact.items.values():
-            if _item.section != "TableOccurrenceCatalog" or _item.is_folder:
+        for to_id, entry in to_sec["item_data"].items():
+            if to_id not in items or entry.get("is_folder") or entry.get("is_marker"):
                 continue
-            if _item.attributes.get("isFolder") == "Marker":
-                continue
-            entry = to_sec["item_data"].get(_item.item_id)
-            if entry is None:
-                continue
-            btn = to_basetable_by_name.get(_item.name)
-            links: list[dict] = []
-            if btn:
-                links.append(_folder_link(btn))
-                links.append(_basetable_link(btn))
-                _tos_by_basetable.setdefault(btn, []).append(_item.name)
-            else:
-                links.append({"kind": "base_table", "label": "Base table",
-                              "ok": False,
-                              "reason": f"occurrence “{_item.name}” has no resolvable base table"})
-            if links:
-                entry["struct_links"] = links
+            src = refs.occurrences.get(to_id)
+            folders, bts = _table_links(_name(to_id), src)
+            links = folders + bts
+            if src is not None and src.external:
+                links.append(_ds_link(src))
+            elif src is not None and src.base_table:
+                tos_by_basetable.setdefault(src.base_table, []).append(to_id)
+            entry["struct_links"] = links
 
-    # ── Base table → its table occurrences (packet 1285) — the reverse of #10 ──
-    # Built from the same walk, so every listed TO resolved a base table above; _to_link
-    # re-resolves the target id and bakes the inert placeholder if it somehow cannot.
-    if bt_sec and _tos_by_basetable:
-        for _item in artifact.items.values():
-            if _item.section != "BaseTableCatalog" or _item.is_folder:
-                continue
-            if _item.attributes.get("isFolder") == "Marker":
-                continue
-            entry = bt_sec["item_data"].get(_item.item_id)
-            if entry is None:
-                continue
-            to_names = _tos_by_basetable.get(entry.get("display_name", _item.name))
-            if to_names:
-                entry["struct_links"] = [_to_link(n) for n in sorted(set(to_names))]
+    # ── Base table → its table occurrences (packet 1285) — the reverse of #10, by identity ──
+    if bt_sec:
+        for bt_id, to_ids in tos_by_basetable.items():
+            entry = bt_sec["item_data"].get(bt_id)
+            if entry is not None:
+                entry["struct_links"] = [_to_link(t) for t in sorted(set(to_ids), key=lambda t: (_name(t), t))]
 
     # ── #11 — Relationship → match keys + per-side field folders + TOs + base tables ─
-    if rel_sec:
-        for _item in artifact.items.values():
-            if _item.section != "RelationshipCatalog" or _item.is_folder:
-                continue
-            if _item.attributes.get("isFolder") == "Marker" or not _item.xml_sources:
-                continue
-            entry = rel_sec["item_data"].get(_item.item_id)
-            if entry is None:
-                continue
-            try:
-                _re = ET.fromstring(_item.xml_sources[0].xml)
-            except ET.ParseError:
-                continue
+    if not rel_sec:
+        return
+    for rel_id, entry in rel_sec["item_data"].items():
+        item = items.get(rel_id)
+        if item is None or entry.get("is_folder") or not item.xml_sources:
+            continue
+        try:
+            _re = ET.fromstring(item.xml_sources[0].xml)
+        except ET.ParseError:
+            continue
 
-            side_tos: list[str] = []
-            for _tag in ("LeftTable", "RightTable"):
-                _ref = _re.find(f"{_tag}/TableOccurrenceReference")
-                if _ref is not None:
-                    side_tos.append(_resolve_name(_ref.get("name", "")))
+        to_links: list[dict] = []
+        folder_links: list[dict] = []
+        bt_links: list[dict] = []
+        seen_bt: set = set()
+        for tag in ("LeftTable", "RightTable"):
+            ref = _re.find(f"{tag}/TableOccurrenceReference")
+            if ref is None:
+                continue
+            to_id, _state = occurrences.resolve(ref)
+            label = (name_map.get(ref.get("name", ""), ref.get("name", "")) if name_map else ref.get("name", "")) or "?"
+            if to_id is None:
+                reason = f"no table occurrence in this file is identified by the reference to “{label}”"
+                to_links.append(_inert("table_occurrence", f"Table occurrence · {label}", reason))
+                folder_links.append(_inert("fields", f"Fields · {label}", reason))
+                bt_links.append(_inert("base_table", f"Base table · {label}", reason))
+                continue
+            to_links.append(_to_link(to_id))
+            src = refs.occurrences.get(to_id)
+            key = (src.base_table if src is not None and src.base_table else ("to", to_id))
+            if key in seen_bt:
+                continue
+            seen_bt.add(key)
+            folders, bts = _table_links(_name(to_id), src)
+            folder_links += folders
+            bt_links += bts
 
-            mk_links: list[dict] = []
-            for _jp in _re.findall("JoinPredicateList/JoinPredicate"):
-                for _ftag in ("LeftField", "RightField"):
-                    _fr = _jp.find(f"{_ftag}/FieldReference")
-                    if _fr is None:
-                        continue
-                    _fn = _resolve_name(_fr.get("name", ""))
-                    _to_ref = _fr.find("TableOccurrenceReference")
-                    _ton = _resolve_name(_to_ref.get("name", "")) if _to_ref is not None else ""
-                    if _fn and _ton:
-                        mk_links.append(_matchkey_link(_ton, _fn))
-
-            folder_links: list[dict] = []
-            to_links: list[dict] = []
-            bt_links: list[dict] = []
-            _seen_btn: set[str] = set()
-            for _ton in side_tos:
-                if not _ton:
+        mk_links: list[dict] = []
+        for _jp in _re.findall("JoinPredicateList/JoinPredicate"):
+            for _ftag in ("LeftField", "RightField"):
+                fref = _jp.find(f"{_ftag}/FieldReference")
+                if fref is None:
                     continue
-                to_links.append(_to_link(_ton))
-                btn = to_basetable_by_name.get(_ton)
-                if btn:
-                    if btn in _seen_btn:
-                        continue
-                    _seen_btn.add(btn)
-                    folder_links.append(_folder_link(btn))
-                    bt_links.append(_basetable_link(btn))
+                tref = fref.find("TableOccurrenceReference")
+                to_id = occurrences.resolve(tref)[0] if tref is not None else None
+                fname = fref.get("name", "")
+                if name_map:
+                    fname = name_map.get(fname, fname)
+                tname = _name(to_id) if to_id else (
+                    (name_map.get(tref.get("name", ""), tref.get("name", "")) if name_map else tref.get("name", ""))
+                    if tref is not None else "")
+                if not (fname and tname):
+                    continue
+                label = f"{tname}::{fname}"
+                if to_id is None:
+                    mk_links.append(_inert("match_key", label, f"occurrence “{tname}” is not identified in this file"))
+                    continue
+                f_id, reason = refs.fields.resolve(fref, refs.occurrences.get(to_id))
+                if f_id and fld_sec and f_id in fld_sec["item_data"]:
+                    mk_links.append({"kind": "match_key", "label": label, "ok": True, "target": f_id,
+                                     "section": "FieldsForTables"})
                 else:
-                    # base table for this occurrence is unknown — surface it as inert
-                    # placeholders for both target kinds (per-target visibility).
-                    reason = f"base table for occurrence “{_ton}” unknown"
-                    folder_links.append({"kind": "fields", "label": f"Fields · {_ton}",
-                                         "ok": False, "reason": reason})
-                    bt_links.append({"kind": "base_table", "label": f"Base table · {_ton}",
-                                     "ok": False, "reason": reason})
+                    mk_links.append(_inert("match_key", label, reason or "the field is not shown in this Explorer"))
 
-            groups = {}
-            if mk_links:     groups["match_keys"]   = _dedup_struct(mk_links)
-            if folder_links: groups["field_folders"] = _dedup_struct(folder_links)
-            if to_links:     groups["table_occurrences"] = _dedup_struct(to_links)
-            if bt_links:     groups["base_tables"]    = _dedup_struct(bt_links)
-            if groups:
-                entry["struct_groups"] = groups
-
+        groups = {}
+        if mk_links:     groups["match_keys"]   = _dedup_struct(mk_links)
+        if folder_links: groups["field_folders"] = _dedup_struct(folder_links)
+        if to_links:     groups["table_occurrences"] = _dedup_struct(to_links)
+        if bt_links:     groups["base_tables"]    = _dedup_struct(bt_links)
+        if groups:
+            entry["struct_groups"] = groups
 
 def _dedup_struct(links: list[dict]) -> list[dict]:
     seen: set = set()
@@ -1339,7 +1367,8 @@ def _relabel_relationship_xrefs(sections: dict) -> None:
         if not isinstance(sec, dict):
             continue
         for d in (sec.get("item_data") or {}).values():
-            for entry in ((d.get("xref") or {}).get("used_in_relationships") or []):
+            xr = d.get("xref") or {}
+            for entry in (xr.get("used_in_relationships") or []) + (xr.get("in_relationships") or []):
                 nm = name_by_id.get(entry.get("id"))
                 if nm:
                     entry["name"] = nm
@@ -1436,7 +1465,8 @@ def _build_sections_from_artifact(artifact: "Artifact", *, _catalogs=None) -> di
             continue
         _from_idx[_r.from_id].append(_r)
         _to_idx[_r.to].append(_r)
-    for _r in _usage.edges + _theme_usage.compute(artifact) + _occurrence_usage.compute(artifact):
+    _ref_usage = _reference_usage.compute(artifact)
+    for _r in _usage.edges + _theme_usage.compute(artifact) + _occurrence_usage.compute(artifact) + _ref_usage.edges:
         _from_idx[_r.from_id].append(_r)
         _to_idx[_r.to].append(_r)
 
@@ -1475,7 +1505,7 @@ def _build_sections_from_artifact(artifact: "Artifact", *, _catalogs=None) -> di
     _cmp_ctx = _compare_context_for(artifact)
     _fs_captured = _file_settings.captured(artifact) or not _file_settings.applies(artifact)
 
-    for section_key, section_label in SECTION_ORDER:
+    for section_key, section_label in _EXPLORER_SECTION_ORDER:
         if section_key == _file_settings.SECTION and not _fs_captured:
             # Ingested before File Settings were captured: say they are unknown, never "none".
             _note_id = "_FILESETTINGS_NOT_CAPTURED"
@@ -1688,30 +1718,34 @@ def _build_sections_from_artifact(artifact: "Artifact", *, _catalogs=None) -> di
                             pass
 
                 elif section_key == "ValueListCatalog":
-                    if external_tos_map and _item.xml_sources and len(_item.xml_sources) > 1:
-                        try:
-                            _cross: list[dict] = []
-                            _seen_ext: set[str] = set()
-                            _opts_e = ET.fromstring(_item.xml_sources[1].xml)
-                            for _fref in _opts_e.findall(".//FieldReference"):
-                                _to_ref2 = _fref.find("TableOccurrenceReference")
-                                if _to_ref2 is not None:
-                                    _to_name2 = _to_ref2.get("name", "")
-                                    if _to_name2 in external_tos_map:
-                                        _ef2 = external_tos_map[_to_name2]
-                                        if _ef2 not in _seen_ext:
-                                            _seen_ext.add(_ef2)
-                                            _cross.append({"file": _ef2})
-                            if _cross:
-                                xref_item["cross_files"] = _cross
-                        except ET.ParseError:
-                            pass
+                    # A source field on an external occurrence: the file named by that occurrence's own
+                    # data source, reached by occurrence identity (never by occurrence name).
+                    if external_tos_by_item and _item.xml_sources:
+                        _cross: list[dict] = []
+                        _seen_ext: set[str] = set()
+                        for _src in _item.xml_sources:
+                            try:
+                                _opts_e = ET.fromstring(_src.xml)
+                            except ET.ParseError:
+                                continue
+                            for _fref in _opts_e.iter("FieldReference"):
+                                _to_key2 = _to_title.resolve(_fref.find("TableOccurrenceReference"))[0]
+                                _ef2 = external_tos_by_item.get(_to_key2)
+                                if _ef2 and _ef2 not in _seen_ext:
+                                    _seen_ext.add(_ef2)
+                                    _cross.append({"file": _ef2})
+                        if _cross:
+                            xref_item["cross_files"] = _cross
 
             entry: dict = {
                 "display_name": _item.name,
                 "summary": summary, "body": body,
                 "is_folder": is_fldr, "is_separator": is_separator, "is_marker": False,
                 "xref": xref_item,
+                **({"ref_unresolved": _ref_usage.unresolved[_item.item_id]}
+                   if _item.item_id in _ref_usage.unresolved else {}),
+                **({"grant_folders": _ref_usage.folder_grants[_item.item_id]}
+                   if _item.item_id in _ref_usage.folder_grants else {}),
                 "xml_sources": xml_srcs,
                 "xml": primary_xml,
                 "attrs": _item.attributes,
@@ -1899,7 +1933,7 @@ def _build_sections_from_artifact(artifact: "Artifact", *, _catalogs=None) -> di
     # Structural nav shortcuts (#10/#11) — resolved here against the FINISHED sections
     # so every clickable target provably exists; unresolvable targets become inert
     # placeholders (no nav binding). One-way only; no new canonical xref edges.
-    _inject_structural_shortcuts(sections, artifact, _nm)
+    _inject_structural_shortcuts(sections, artifact, _nm, _ref_usage)
     _relabel_relationship_xrefs(sections)   # packet 1157: xref lists relationships by NAME, not id
 
     section_order = [

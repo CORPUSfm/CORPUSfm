@@ -728,6 +728,44 @@
             </div>
           </div>
         </template>
+        <!-- Explicit references read from retained XML by identity (reference_usage.py): one block,
+             driven by refGroupSpecs, so a new family is a row there rather than another hand-copied group. -->
+        <template x-for="g in refGroupSpecs" :key="g[0]">
+          <div class="xref-group" x-show="(currentXRef[g[0]] || []).length" :data-ref-group="g[0]">
+            <h4 @click="toggleXRef(g[0])" x-text="(isXRefCollapsed(g[0])?'▶ ':'▼ ')+g[1]"></h4>
+            <div x-show="!isXRefCollapsed(g[0])">
+              <template x-for="r in (currentXRef[g[0]] || [])" :key="xrefKey(r)">
+                <a class="xref-link" href="#" @click.prevent="navigateXRef(g[2],r)" :title="r.via || ''"
+                   x-text="xrefName(r) + (r.via ? ' · ' + r.via : '')"></a>
+              </template>
+            </div>
+          </div>
+        </template>
+        <!-- Privilege-set grants that name a folder or separator line: recorded, listed one by one, never linked. -->
+        <template x-if="currentItemData?.grant_folders?.length">
+          <div class="xref-group" data-grant-folders>
+            <h4 @click="toggleXRef('grant_folders')"
+                x-text="(isXRefCollapsed('grant_folders')?'▶ ':'▼ ')+'Folder and separator grants'"></h4>
+            <div x-show="!isXRefCollapsed('grant_folders')">
+              <template x-for="(f, fi) in currentItemData.grant_folders" :key="fi">
+                <div><span class="xref-none struct-noref ref-unresolved" :title="f.detail"
+                           x-text="f.group + ' · ' + f.kind + ' · ' + f.name + (f.current ? ' (now “' + f.current + '”)' : '') + ' · ' + f.detail"></span></div>
+              </template>
+            </div>
+          </div>
+        </template>
+        <!-- References the XML names but does not identify (no matching UUID/id): listed, never linked. -->
+        <template x-if="currentItemData?.ref_unresolved?.length">
+          <div class="xref-group" data-ref-unresolved>
+            <h4 @click="toggleXRef('ref_unresolved')" x-text="(isXRefCollapsed('ref_unresolved')?'▶ ':'▼ ')+'Not linked'"></h4>
+            <div x-show="!isXRefCollapsed('ref_unresolved')">
+              <template x-for="(u, ui) in currentItemData.ref_unresolved" :key="ui">
+                <div><span class="xref-none struct-noref ref-unresolved" :title="u.reason"
+                           x-text="u.group + ' · ' + u.name + (u.detail ? ' (' + u.detail + ')' : '') + ' — ' + u.reason"></span></div>
+              </template>
+            </div>
+          </div>
+        </template>
         <template x-if="currentXRef.cross_calls?.length">
           <div class="xref-group">
             <h4 @click="toggleXRef('cross_calls')" x-text="(isXRefCollapsed('cross_calls')?'▶ ':'▼ ')+'External calls'"></h4>
@@ -2077,7 +2115,31 @@ document.addEventListener('alpine:init', () => {
       ExtendedPrivilegesCatalog: { def: 'name',   opts: [['name','Name']] },
       ExternalDataSourceCatalog: { def: 'name',   opts: [['name','Name']] },
       ThemeCatalog:              { def: 'name',   opts: [['name','Name']] },
+      CustomMenuSetCatalog:      { def: 'name',   opts: [['name','Name']] },
     },
+    // [group key, heading, target section] for the reference groups explorer.py derives from retained XML.
+    refGroupSpecs: [
+      ['used_by_tos',          'Used by table occurrences',  'TableOccurrenceCatalog'],
+      ['in_relationships',     'In relationships',           'RelationshipCatalog'],
+      ['used_in_value_lists',  'Used in value lists',        'ValueListCatalog'],
+      ['uses_data_sources',    'Uses external data sources', 'ExternalDataSourceCatalog'],
+      ['uses_privilege_sets',  'Uses privilege sets',        'PrivilegeSetsCatalog'],
+      ['privilege_set',        'Privilege set',              'PrivilegeSetsCatalog'],
+      ['enabled_for_privilege_sets', 'Enabled for privilege sets', 'PrivilegeSetsCatalog'],
+      ['assigned_to_accounts', 'Assigned to accounts',       'AccountsCatalog'],
+      ['extended_privileges',  'Extended privileges',        'ExtendedPrivilegesCatalog'],
+      ['installs_menu_sets',   'Installs custom menu sets',  'CustomMenuSetCatalog'],
+      ['installed_by_scripts', 'Installed by scripts',       'ScriptCatalog'],
+      ['uses_menu_set',        'Uses custom menu set',       'CustomMenuSetCatalog'],
+      ['contains_menus',       'Menus',                      'CustomMenuCatalog'],
+      ['in_menu_sets',         'In custom menu sets',        'CustomMenuSetCatalog'],
+      ['grants_tables',        'Record access',              'BaseTableCatalog'],
+      ['grants_fields',        'Field access',               'FieldsForTables'],
+      ['grants_layouts',       'Layout access',              'LayoutCatalog'],
+      ['grants_scripts',       'Script access',              'ScriptCatalog'],
+      ['grants_value_lists',   'Value list access',          'ValueListCatalog'],
+      ['privilege_access',     'Privilege set access',       'PrivilegeSetsCatalog'],
+    ],
 
     toggleTheme() {
       this.darkMode = !this.darkMode;
@@ -2470,14 +2532,22 @@ document.addEventListener('alpine:init', () => {
       if (this.currentSection === 'TableOccurrenceCatalog')
         return 'Script lists cover structural references in script steps, including disabled steps. '
           + 'Use in calculation text is not included, so an empty list does not mean this occurrence is unused.';
+      const grants = 'Access lists show each grant exactly as this privilege set\'s custom lists record it. '
+        + 'They are not effective permissions: unlisted objects, limited-access calculations, other privilege '
+        + 'sets and extended privileges are not evaluated.';
       if (this.currentSection === 'ScriptCatalog')
         return 'Table occurrence lists cover structural references in this script\'s steps, including disabled '
-          + 'steps. Occurrences named only in calculation text are not included.';
+          + 'steps. Occurrences named only in calculation text are not included.'
+          + (this.currentXRef.privilege_access?.length ? ' ' + grants : '');
+      if (this.currentSection === 'PrivilegeSetsCatalog'
+          || this.currentXRef.privilege_access?.length) return grants;
       return '';
     },
     get hasXRef() {
       const x = this.currentXRef;
       if (Object.values(x).some(v => Array.isArray(v) && v.length > 0)) return true;
+      if (this.currentItemData?.ref_unresolved?.length) return true;
+      if (this.currentItemData?.grant_folders?.length) return true;
       return this.hasStruct;
     },
     // Total entries behind the tab (xref groups + struct links + struct groups) — the
@@ -2488,6 +2558,8 @@ document.addEventListener('alpine:init', () => {
       n += this.currentStructLinks.length;
       const g = this.currentStructGroups;
       if (g) for (const v of Object.values(g)) if (Array.isArray(v)) n += v.length;
+      n += this.currentItemData?.grant_folders?.length || 0;
+      n += this.currentItemData?.ref_unresolved?.length || 0;
       return n;
     },
 
