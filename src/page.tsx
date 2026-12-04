@@ -26,8 +26,8 @@ const workflow = [
 ];
 
 const setupSteps = [
-  ["Choose the server", "Install CORPUSfm on a development FileMaker Server running Ubuntu Server or Windows Server."],
-  ["Download the package", "Choose the current Series 2 installer for that platform from the CORPUSfm release page."],
+  ["Choose the server", "Install CORPUSfm on a development FileMaker Server running Ubuntu Server, Windows Server, or macOS on Apple silicon."],
+  ["Download the package", "Choose the current installer for that platform from its CORPUSfm release page. The installation guide links each one."],
   ["Run the installer", "Keep the extracted files together and launch the installer as the installation guide describes for your platform."],
   ["Bring in a schema", "Sign in, open Artifacts, and choose Import or Paste. A Job can later acquire XML from other FileMaker Servers."],
 ];
@@ -302,6 +302,10 @@ export default function Home() {
             answer that prompt and may refuse to start when the exact signing leaf is not trusted.
             Your administrator deploys the release’s certificate with your organization’s own tooling.
             CORPUSfm does not import it or change execution policy.
+          </p>
+          <p>
+            Each Windows release carries its signing certificate and trust record, with checksum files, on its release page.
+            The current one is the <a href={latestReleaseUrl}>latest CORPUSfm release</a>.
           </p>
           {releaseTrust ? <ReleaseTrustBlock trust={releaseTrust} /> : null}
         </div>

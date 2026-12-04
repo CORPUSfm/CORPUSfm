@@ -6,7 +6,7 @@
     ".gitignore": "1a09416e550bde1139054ee0d34da80c75c6478bfb3c97e922834c50e2bd6a19",
     "LICENSE": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4",
     "NOTICE": "f792d650c583237129ea976b5ec4b0253eac930c11c431dc55c016657904061c",
-    "README.md": "ba3c5fbeec2d6f4041e183523df49cd810cb4656e43aaa9633b314fea6c3707b",
+    "README.md": "73ba7597d4dcc1ae91ef24c9ef50c90c0a7233f559de3ae72046271782300350",
     "application_checkout.py": "1d7fad8e281fb0cd090d79809887bef9c3ce92bc58807ac8005cc68bd93344da",
     "assets/addon/CORPUSfm_ADDON.fmaddon": "5d97738290a5cd607a768496509690cc6fecfdd91dc102de87e4d8a3807b1feb",
     "assets/addon/CORPUSfm_ADDON/de.xml": "694dda6e15bc5e4b78059489900183b5d71f2f97baa000b4fcd2a9ff064e1a8a",
@@ -597,10 +597,11 @@
     "src/app.tsx": "c1bbe9274092625fdbbb375c1b00e1f467d8f053dfa9ac7ffde42ad26c114ce3",
     "src/docs-page.tsx": "dca031dc63e0802f968d531eddb9f8e30de32257342f87154216a227b7064117",
     "src/globals.css": "5754d3bfe8896cceec9ebced510d224623448f6ab6c308f1e837b706f0e40244",
-    "src/install-contract.ts": "4322e9b3173fae595007392e4cc95c18be3a826d90678fe112aac44c2c03547d",
-    "src/install-page.tsx": "6260d0b83c8260bdebecec03e95a88040c7c42fef35ca5e8ee3fc569a29131b5",
+    "src/install-contract.ts": "4d482c39b97f200b68631e42eb7a650b42b471cfb64893f291b7d7f0e3951f6f",
+    "src/install-page.tsx": "3068d36def29d00e0e036bfda7a4ad26e8077860e016676ffa664b5840172c18",
+    "src/macos-release.ts": "fecf867d0912ea4ce4f3aaa543ba7978ba2c4a94349f7860ac26ab15f1ea57af",
     "src/main.tsx": "e81a2cde760258477ac25c943e219091b32959b7831d94edbc5d122c1c51db49",
-    "src/page.tsx": "abf1197dac85506f5787b3bb5684013ce64903225f08b3d4ad3ff4897febbc50",
+    "src/page.tsx": "a9cff2826caa5302f3ef8c20c1c9eb6af551b57533b7907b2058fac90cfd1808",
     "src/release-trust.ts": "e9bd07ed9c27d2191923060c6ee9f9ce11aa3d1e0eb9f71736ab09b0db9af89c",
     "src/theme-toggle.tsx": "e94ece26297334e37dbfd09e32e9dc13cf4f20f332a3b3a46a17c3be7ca60d6e",
     "tests/__init__.py": "69e3f111cc073350abe14451f0687bcb909ad32e5600dd2abaa31ed6ea8fd84f",
@@ -612,7 +613,7 @@
     "tests/installer_sim/harness.py": "8cf90fd251befb0fc1e1ae8e4ad075e02beaafb953d2838cd5f563d4996ac64c",
     "tests/proxy_exec_materialize.py": "6d00e1bf8a09be8a69d815fce0e6edf5a936478d31e78d6ec79d13d723c9d1a2",
     "tests/ps/cfm-proxy-exec.tests.ps1": "0c1932d242c9a6498befa56b3c84fd5992cf3df057761cf38c226d0a63e392d0",
-    "tests/rendered-html.test.mjs": "75be58971e4b3f447b832ee9f38a8fc6f6baf0586390d534a130b152f635c6bc",
+    "tests/rendered-html.test.mjs": "5d06a03cbcfbc9b220ca40e52b33f53c29a07c8be663c21424a0eaef3f1747c4",
     "tests/test_a001_authority_retirement.py": "7076cf514c2d7eddebe351a188a0be765e81aa43d5a0f2594241e5513378e253",
     "tests/test_a001_lcstate_refresh.py": "505aca3c11b08ac19d9ef407ab254be2cd986fc44e2e71f7b31389a98267fb08",
     "tests/test_a001_recovery_orchestration.py": "c01a02b0c64e20fc7167cbe091fcd4271c5569b1862c58ef922285ceb3fbc2e0",
@@ -3111,6 +3112,10 @@
       "class": "public-output-source",
       "owner": "application:site/src/install-page.tsx"
     },
+    "src/macos-release.ts": {
+      "class": "public-output-source",
+      "owner": "application:site/src/macos-release.ts"
+    },
     "src/main.tsx": {
       "class": "public-output-source",
       "owner": "application:site/src/main.tsx"
@@ -3592,7 +3597,7 @@
   "release_build": 3564,
   "schema_version": 2,
   "source_commits": {
-    "application": "3ba64fbf4a50579233e1e7894d33b664ffd3a7fb",
+    "application": "64ab8409aa6188be3d18430ad381dc7b288b3375",
     "installer": "c445a2397fd016cbd391f0966ed370c3517c177d"
   }
 }

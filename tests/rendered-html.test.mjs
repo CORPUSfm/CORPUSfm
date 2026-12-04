@@ -174,7 +174,7 @@ test("builds the installation guide as a readable static route", async () => {
   // Everything a reader needs is in the file itself, before any script runs.
   const ids = [...html.matchAll(/<h2 id="([a-z-]+)">/g)].map((match) => match[1]);
   assert.deepEqual(ids, [
-    "before-you-install", "download-and-verify", "linux", "windows",
+    "before-you-install", "download-and-verify", "linux", "windows", "macos",
     "existing-installation", "after-installation", "if-installation-stops",
   ]);
   assert.match(html, /<a[^>]*href="https:\/\/github\.com\/CORPUSfm\/CORPUSfm\/releases\/latest"/);
@@ -187,6 +187,11 @@ test("builds the installation guide as a readable static route", async () => {
   assert.match(windows, /powershell -File install\.ps1/);
   assert.match(windows, /Windows PowerShell 5\.1/);
   assert.doesNotMatch(windows, /sudo|install\.sh\b/);
+  const macos = text(section(html, "macos"));
+  assert.match(macos, /sudo bash install\.sh/);
+  assert.match(macos, /Apple silicon/);
+  assert.match(macos, /CORPUSfm\.app/);
+  assert.doesNotMatch(macos, /powershell|install\.ps1/i);
   // FileMaker Server supplies the Windows web components; the guide says CORPUSfm checks them and must
   // not turn them into a separate installation step.
   const before = text(section(html, "before-you-install"));
@@ -258,8 +263,12 @@ test("the guide's launch contract equals the packaged READ-ME-FIRST", async (t) 
     return;
   }
   const { installContract } = await withSsr((server) => server.ssrLoadModule("/src/install-contract.ts"));
-  const readme = { linux: heredoc(script, "LINUX_README"), windows: heredoc(script, "WIN_README") };
-  for (const platform of ["linux", "windows"]) {
+  const readme = {
+    linux: heredoc(script, "LINUX_README"),
+    windows: heredoc(script, "WIN_README"),
+    macos: heredoc(script, "MAC_README"),
+  };
+  for (const platform of ["linux", "windows", "macos"]) {
     const facts = installContract[platform];
     assert.match(readme[platform], new RegExp(`^ {4}${facts.launch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m"),
       `${platform}: the default launch command must be the package's`);
@@ -306,4 +315,20 @@ test("the guide exposes nothing private and pins no release", async () => {
     assert.doesNotMatch(content, /\b0\.\d{3,}\b|\bv0\.\d+|releases\/(?:tag|download)\//);
     assert.doesNotMatch(content, /\b[0-9A-Fa-f]{40}\b/);
   }
+});
+
+// The macOS installer is its own release and is never Latest, so the guide names the current one from
+// a single module. It must be a real macOS installer tag, and the guide must link it from both the
+// download button and the download steps; nothing else in the guide may pin a release.
+test("links the current macOS release from one module only", async () => {
+  const { macosRelease } = await withSsr((server) => server.ssrLoadModule("/src/macos-release.ts"));
+  assert.match(macosRelease.version, /^0\.[1-9][0-9]*$/);
+  assert.equal(macosRelease.url, `https://github.com/CORPUSfm/CORPUSfm/releases/tag/macos-v${macosRelease.version}`);
+  const html = await built("install/index.html");
+  const links = [...html.matchAll(/href="([^"]*releases\/tag\/[^"]*)"/g)].map((match) => match[1]);
+  assert.ok(links.length >= 2, "the guide must link the macOS release");
+  for (const link of links) assert.equal(link, macosRelease.url);
+  const download = section(html, "download-and-verify");
+  assert.ok(download.includes(`href="${macosRelease.url}"`));
+  assert.match(text(download), /shasum -a 256 -c corpusfm-installer-macos-<version>\.pkg\.sha256/);
 });

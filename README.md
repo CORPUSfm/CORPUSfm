@@ -5,11 +5,18 @@ exports into durable artifacts you can inspect, compare, automate, and use with 
 
 ## Install CORPUSfm
 
-CORPUSfm installs alongside FileMaker Server 2024, 2025, or 2026 on Ubuntu Server or Windows Server.
+CORPUSfm installs alongside FileMaker Server 2024, 2025, or 2026 on Ubuntu Server, Windows Server, or
+macOS on Apple silicon. The [installation guide](https://corpusfm.github.io/CORPUSfm/install/) covers each
+platform from download to first sign-in.
 
-1. Open [Releases](https://github.com/CORPUSfm/CORPUSfm/releases).
-2. Choose the latest release and download the installer for your server platform.
-3. Extract the complete package without separating its files.
+1. Download the installer for your server platform:
+   - Ubuntu Server or Windows Server: the [latest release](https://github.com/CORPUSfm/CORPUSfm/releases/latest).
+   - macOS: the current macOS release, linked from the
+     [installation guide](https://corpusfm.github.io/CORPUSfm/install/#download-and-verify). It is published
+     as its own release and is not marked Latest.
+2. Check the download against its `.sha256` file.
+3. Ubuntu Server or Windows Server: extract the complete package without separating its files. macOS: open
+   the `.pkg`, which stages the complete package for you.
 4. Open `READ-ME-FIRST` and follow the package checklist.
 5. Visit `https://<your-fms-host>/corpusfm/` and sign in with the administrator created during
    installation.

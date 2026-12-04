@@ -15,5 +15,13 @@ export const installContract = {
     installDir: "C:\\Program Files\\CORPUSfm",
     asset: "corpusfm-installer-windows-<version>.zip",
   },
+  macos: {
+    entryPoint: "install.sh",
+    launch: "sudo bash install.sh",
+    installDir: "/opt/CORPUSfm/",
+    asset: "corpusfm-installer-macos-<version>.zip",
+    package: "corpusfm-installer-macos-<version>.pkg",
+    stagingDir: "/Library/Application Support/CORPUSfm-staging/<version>",
+  },
   keepTogether: "Keep every extracted file together.",
 } as const;
